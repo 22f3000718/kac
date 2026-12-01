@@ -29,6 +29,11 @@ function programs(gl: WebGL2RenderingContext): Programs {
   return p;
 }
 
+// Compiles and links the shared programs now (the first DrumRenderer would otherwise pay for it).
+export function prepareRenderer(gl: WebGL2RenderingContext): void {
+  programs(gl);
+}
+
 export interface DrawOptions {
   height: number; // world units of z per unit displacement
   lineHalfWidth: number; // px
@@ -56,6 +61,7 @@ export class DrumRenderer {
   private readonly corners: number;
   private readonly rimVao: WebGLVertexArrayObject;
   private readonly rimEdges: number;
+  private readonly buffers: WebGLBuffer[] = [];
   readonly modeMax: Float64Array; // max_v |phi_n(v)|
 
   constructor(
@@ -81,7 +87,7 @@ export class DrumRenderer {
 
     this.vao = gl.createVertexArray()!;
     gl.bindVertexArray(this.vao);
-    const pos = gl.createBuffer()!;
+    const pos = this.track(gl.createBuffer()!);
     gl.bindBuffer(gl.ARRAY_BUFFER, pos);
     const t0 = mesh.triangles;
     const cornerPos = new Float32Array(2 * t0.length);
@@ -89,7 +95,7 @@ export class DrumRenderer {
     gl.bufferData(gl.ARRAY_BUFFER, cornerPos, gl.STATIC_DRAW);
     gl.enableVertexAttribArray(0);
     gl.vertexAttribPointer(0, 2, gl.FLOAT, false, 0, 0);
-    const tris = gl.createBuffer()!;
+    const tris = this.track(gl.createBuffer()!);
     gl.bindBuffer(gl.ARRAY_BUFFER, tris);
     const t = mesh.triangles;
     const ids = new Int32Array(3 * t.length);
@@ -103,7 +109,7 @@ export class DrumRenderer {
       const m = bndMask[t[e]] | (bndMask[t[e + 1]] << 1) | (bndMask[t[e + 2]] << 2);
       bnd.fill(m, e, e + 3);
     }
-    const bndBuf = gl.createBuffer()!;
+    const bndBuf = this.track(gl.createBuffer()!);
     gl.bindBuffer(gl.ARRAY_BUFFER, bndBuf);
     gl.bufferData(gl.ARRAY_BUFFER, bnd, gl.STATIC_DRAW);
     gl.enableVertexAttribArray(2);
@@ -118,7 +124,7 @@ export class DrumRenderer {
     this.rimEdges = be.length / 2;
     this.rimVao = gl.createVertexArray()!;
     gl.bindVertexArray(this.rimVao);
-    const rimBuf = gl.createBuffer()!;
+    const rimBuf = this.track(gl.createBuffer()!);
     gl.bindBuffer(gl.ARRAY_BUFFER, rimBuf);
     gl.bufferData(gl.ARRAY_BUFFER, ends, gl.STATIC_DRAW);
     gl.enableVertexAttribArray(0);
@@ -138,6 +144,20 @@ export class DrumRenderer {
     gl.texParameteri(gl.TEXTURE_2D, gl.TEXTURE_WRAP_S, gl.CLAMP_TO_EDGE);
     gl.texParameteri(gl.TEXTURE_2D, gl.TEXTURE_WRAP_T, gl.CLAMP_TO_EDGE);
     gl.texImage2D(gl.TEXTURE_2D, 0, gl.RGBA32F, this.pack.width, this.pack.height, 0, gl.RGBA, gl.FLOAT, this.pack.data);
+  }
+
+  private track(b: WebGLBuffer): WebGLBuffer {
+    this.buffers.push(b);
+    return b;
+  }
+
+  // Frees the GPU objects; the renderer must not be used afterwards.
+  dispose(): void {
+    const gl = this.gl;
+    for (const b of this.buffers) gl.deleteBuffer(b);
+    gl.deleteVertexArray(this.vao);
+    gl.deleteVertexArray(this.rimVao);
+    gl.deleteTexture(this.texture);
   }
 
   private bindModes(u: Record<string, WebGLUniformLocation>, disp: Float32Array, field: Float32Array): void {

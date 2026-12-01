@@ -10,6 +10,12 @@ export interface DrumMessage {
   nVertices: number;
 }
 
+// Forgets a drum; voices already ringing on it keep its data until they end.
+export interface UnloadMessage {
+  type: 'unload';
+  id: string;
+}
+
 export interface ParamsMessage {
   type: 'params';
   params: Partial<SynthParams>;
@@ -25,7 +31,7 @@ export interface StrikeMessage {
   velocity: number;
 }
 
-export type ToWorklet = DrumMessage | ParamsMessage | StrikeMessage;
+export type ToWorklet = DrumMessage | UnloadMessage | ParamsMessage | StrikeMessage;
 
 // When a strike started (audio frame) and which voices it ended: no amplitude data comes back.
 export interface StartedStrike {

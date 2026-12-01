@@ -23,10 +23,11 @@ export class DrumEngine {
     let started: StartedMessage | null = null;
     for (const m of this.queue) {
       if (m.type === 'drum') this.synth.loadDrum(m.id, { lambdas: m.lambdas, rows: m.rows, nModes: m.nModes, nVertices: m.nVertices });
+      else if (m.type === 'unload') this.synth.unloadDrum(m.id);
       else if (m.type === 'params') {
         this.synth.setParams(m.params);
         this.bus.gain = this.synth.params.masterGain;
-      } else {
+      } else if (this.synth.hasDrum(m.drum)) {
         const r = this.synth.strike(m.vertices, m.weights, m.velocity, m.drum, m.id);
         started ??= { type: 'started', strikes: [], voices: 0 };
         started.strikes.push({ id: m.id, frame, stole: r.stole, stolenId: r.stolenId, dropped: r.dropped });

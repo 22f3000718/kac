@@ -58,6 +58,17 @@ export class ModalSynth {
     if (!this.drum) this.drum = d;
   }
 
+  hasDrum(id: string): boolean {
+    return this.drums.has(id);
+  }
+
+  // Voices keep their own reference to the drum's data, so they ring on after it is unloaded.
+  unloadDrum(id: string): void {
+    const d = this.drums.get(id);
+    this.drums.delete(id);
+    if (d && this.drum === d) this.drum = this.drums.values().next().value ?? null;
+  }
+
   selectDrum(id: string): void {
     const d = this.drums.get(id);
     if (!d) throw new Error(`unknown drum ${id}`);

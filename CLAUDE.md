@@ -49,7 +49,23 @@ Full plan, milestones and acceptance tests: @docs/PLAN.md
   - Visual state (src/visual/voices.ts) mirrors the synth from the same strike events with the DSP formulas (tuneModes, strikeAmplitudes, stealFade); the worklet reports start frame and stolen/dropped voice ids only. Worklet logic lives in src/audio/dsp/engine.ts so Node tests drive it. Visual phase uses omega_n F_VIS / f_1 with F_VIS = 1.75 Hz; envelopes run in real time.
   - Pitch is one global constant (f_n = PITCH_C sqrt(lambda_n)); see the pitch commit.
   - M1 gate measured 482 to 576 ms during this session with the machine 40-50% busy (Node 309 ms vs 255 baseline, solver unchanged); rerun on an idle machine.
-- [ ] M4 Drawing to drum
+  - Corrections (2026-12-02): pitchScale is a check only (exactly 1 for every accepted drum). The rim is its own instanced line pass from the boundary edges; the zero-set shader and p1ZeroSet drop parts made only of boundary vertices. Realistic-play limiter test (30 s, hardest stick): 0 dB gain reduction, output jump 0.70 of the click bound.
+- [x] M4 Drawing to drum (2026-12-02). 71 tests pass. /draw.html (npm run smoke:draw, headless Chrome on this laptop, 52-67% CPU busy from other apps): stroke end to coarse drum playable median 134-225 ms, fine swap median 381-672 ms over separate runs.
+  - Pipeline in src/draw/stroke.ts:
+    - Resample, Chaikin, RDP.
+    - Close if the end is within 20-60 px of the start, or cut an overshoot that crosses the start.
+    - Merge edges shorter than the fine h, then cut corners under 80 degrees.
+    - Size limits are rigorous (Faber-Krahn, inscribed disk); see PLAN.md.
+  - Rejection reasons: tiny, open, self-intersecting, too-small, too-large, thin (the mesher's vertex budget is exceeded).
+  - Mesher in src/mesh: own CDT, Ruppert refinement and smoothing, with robust-predicates (Unlicense).
+    - Fuzz of 1000 strokes: no exceptions, min angle 26.0 degrees.
+    - On the unstructured disk the convergence order is 2.00-2.03.
+    - GWW meshed independently: max gap over 20 modes 0.25%, 0.049%, 0.012% at h = 0.1, 0.05, 0.025.
+  - Progressive solve: separate coarse and fine workers (src/draw/jobs.ts), each warmed up at spawn.
+    - A new stroke terminates any busy worker and starts a fresh one.
+    - The fine drum takes over the coarse drum's id after its signs are aligned (alignSigns); ringing voices keep their own data, a bit-exact test.
+    - The drawing worker uses Lanczos tol 1e-8: the change is below float32 storage precision.
+  - Lanczos convergence checks now start at 3 nev, since earlier dense checks cannot succeed.
 - [ ] M5 Inverse problem
 - [ ] M6 Claude layer (optional)
 - [ ] M7 Polish and deploy

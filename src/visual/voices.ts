@@ -42,6 +42,11 @@ export class VisualVoices {
     this.drums.set(id, { data, gain: drumGain(data), tuning, rate: F_VIS / tuning.freqs[0] });
   }
 
+  // Voices already prepared keep their own reference to the drum's data.
+  unloadDrum(id: string): void {
+    this.drums.delete(id);
+  }
+
   // Damping changes act on ringing voices from `at` on: carry each envelope to `at` under the old rates first.
   setParams(p: Partial<SynthParams>, at: number): void {
     for (const v of this.voices.values()) {
@@ -105,6 +110,19 @@ export class VisualVoices {
 
   get voiceCount(): number {
     return this.voices.size;
+  }
+
+  // Drops every voice, of any drum, whose envelope has fallen below the pruning level or whose steal fade is over
+  // (coefficients only prunes the drum it draws).
+  prune(t: number): void {
+    for (const v of this.voices.values()) {
+      if (!(v.start <= t)) continue;
+      const g = this.fade(v, t);
+      const s = v.drum.tuning.sigma;
+      let e2 = 0;
+      for (let n = 0; n < v.amp.length; n++) e2 += (g * v.amp[n] * Math.exp(-s[n] * (t - v.tRef))) ** 2;
+      if (g === 0 || Math.sqrt(e2) < PRUNE_LEVEL) this.voices.delete(v.id);
+    }
   }
 
   // Displacement coefficients c_n(t) = sum over this drum's voices of a_n exp(-sigma_n (t - t0)) fade sin(omega_n tau F_VIS / f_1),

@@ -115,7 +115,9 @@ export function shiftInvertLanczos(K: Csr, M: Csr, opts: LanczosOptions): Lanczo
   let k0 = 0;
   let m = 0; // dimension whose projected matrix T is complete
   let converged = false;
-  let checkAt = nev + 2 * p;
+  // Each check is a dense O(m^3) eigensolve of T. All nev pairs converge only once m is about 3.5 nev (measured on
+  // the meshes here), so checking before 3 nev only costs time; the basis and the stopping rule are unchanged.
+  let checkAt = Math.max(nev + 2 * p, 3 * nev);
   const checkStride = p * Math.max(1, Math.ceil(12 / p));
 
   const projected = (dim: number) => {

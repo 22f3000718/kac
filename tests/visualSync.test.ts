@@ -34,6 +34,7 @@ describe('visual state mirrors the audio engine', () => {
       // The main thread computes its visual state from the same events, at send time.
       if (m.type === 'drum') visual.loadDrum(m.id, { lambdas: m.lambdas, rows: m.rows, nModes: m.nModes, nVertices: m.nVertices });
       else if (m.type === 'params') visual.setParams(m.params, at);
+      else if (m.type === 'unload') visual.unloadDrum(m.id);
       else visual.prepare(m.id, m.drum, m.vertices, m.weights, m.velocity);
     };
     for (const [id, d] of Object.entries(drums)) send({ type: 'drum', id, ...d.data }, 0);

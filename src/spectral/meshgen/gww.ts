@@ -1,4 +1,4 @@
-import { orientCCW, signedArea2, type Mesh } from '../mesh';
+import { boundaryEdges, orientCCW, signedArea2, type Mesh } from '../mesh';
 import { mulberry32 } from '../rng';
 
 export type GwwDrum = 'A' | 'B';
@@ -105,4 +105,22 @@ export function gwwMesh(drum: GwwDrum, n: number, opts: GwwMeshOptions = {}): Me
     }
   }
   return { vertices, triangles };
+}
+
+// Outline of a drum as a counter-clockwise polygon (corners only, collinear points dropped), in units of leg.
+export function gwwPolygon(drum: GwwDrum, leg = 1): Float64Array {
+  const m = gwwMesh(drum, 1, { leg });
+  const be = boundaryEdges(m);
+  const next = new Map<number, number>();
+  for (let i = 0; i < be.length; i += 2) next.set(be[i], be[i + 1]);
+  const loop: number[] = [be[0]];
+  for (let v = next.get(be[0])!; v !== be[0]; v = next.get(v)!) loop.push(v);
+  const v = m.vertices;
+  const out: number[] = [];
+  for (let i = 0; i < loop.length; i++) {
+    const [a, b, c] = [loop[(i + loop.length - 1) % loop.length], loop[i], loop[(i + 1) % loop.length]];
+    const cross = (v[2 * b] - v[2 * a]) * (v[2 * c + 1] - v[2 * a + 1]) - (v[2 * c] - v[2 * a]) * (v[2 * b + 1] - v[2 * a + 1]);
+    if (cross !== 0) out.push(v[2 * b], v[2 * b + 1]);
+  }
+  return Float64Array.from(out);
 }

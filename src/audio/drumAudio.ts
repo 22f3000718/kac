@@ -57,6 +57,10 @@ export class DrumAudio {
     this.send({ type: 'drum', id, lambdas, rows, nModes: drum.nModes, nVertices: drum.nVertices }, [rows.buffer, lambdas.buffer]);
   }
 
+  unloadDrum(id: string): void {
+    this.send({ type: 'unload', id });
+  }
+
   setParams(params: Partial<SynthParams>): void {
     this.send({ type: 'params', params });
   }

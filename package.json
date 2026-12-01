@@ -13,12 +13,16 @@
     "bench:browser": "node scripts/browser-bench.mjs",
     "smoke:audio": "node scripts/audio-smoke.mjs",
     "check:visual": "node scripts/visual-check.mjs",
-    "smoke:visual": "node scripts/visual-smoke.mjs"
+    "smoke:visual": "node scripts/visual-smoke.mjs",
+    "smoke:draw": "node scripts/draw-smoke.mjs"
   },
   "devDependencies": {
     "@types/node": "^26.6.11",
     "typescript": "^7.0.2",
     "vite": "^8.4.0",
     "vitest": "^5.1.2"
+  },
+  "dependencies": {
+    "robust-predicates": "^3.0.3"
   }
 }

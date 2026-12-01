@@ -4,7 +4,12 @@
 Solve the Dirichlet eigenproblem -Δu = λu on the drawn domain with linear finite elements on a triangle mesh, giving the generalized eigenproblem Kx = λMx. A square FD grid staircases diagonal boundaries, so the GWW isospectral pair (built from right isosceles triangles) would not come out isospectral and the headline demo would fail. The same mesh drives the solver, the shader displacement and the audio, since eigenvectors live on mesh vertices.
 
 ## Physics and math reference
-- Mode frequencies: f_n = c * sqrt(λ_n), one global constant c, so a bigger drum plays lower. c puts a disk of radius R_ref = 1 world unit on A2 (110 Hz); drawn sizes are clamped so f_1 stays in 55 to 440 Hz.
+- Mode frequencies: f_n = c * sqrt(λ_n), one global constant c, so a bigger drum plays lower. c puts a disk of radius R_ref = 1 world unit on A2 (110 Hz). Frequencies are never rescaled: the pitch range is enforced by limiting drawn size, so pitchScale is exactly 1 for every accepted drum.
+- Drawing scale: 180 CSS px per world unit (PX_PER_UNIT in src/draw/stroke.ts). A disk drawn 300 px across has radius 0.833 and f_1 = 132 Hz.
+- Size limits, rigorous for every shape:
+  - Area A <= 4π world units² guarantees f_1 >= 55 Hz (Faber-Krahn: λ_1 >= π j01²/A; P1 eigenvalues are upper bounds, so the computed f_1 obeys it too).
+  - Inradius ρ >= 0.26 guarantees f_1 <= 423 Hz (domain monotonicity with the inscribed disk: λ_1 <= j01²/ρ²). The 4% margin below 440 Hz covers the P1 overestimate on the coarse mesh.
+  - For a disk this allows diameters from 94 to 720 px.
 - Strike response: amplitude of mode n ∝ φ_n(strike point) times a strike-width filter.
 - Damping rises with frequency (for example σ_n = a + b·ω_n²).
 - Weyl's law: N(λ) ≈ Aλ/(4π) - L√λ/(4π). Lets you estimate area A and perimeter L from a spectrum.
@@ -37,6 +42,17 @@ Done when a rough hand-drawn shape rings within about 1 second, and tiny, spiky 
 Also:
 - Rerun the GWW independent-mesh convergence test with the real unstructured mesher, and rerun the disk split test on an unstructured disk.
 - Vertex cap: drawn shapes get meshed at no more than ~3k vertices for live play. The 3k gate already reaches 469 ms on its slowest run, so there is no headroom.
+
+Decisions taken in M4:
+- Mesher (src/mesh):
+  - Own incremental constrained Delaunay triangulation (Bowyer-Watson), followed by Ruppert refinement and smart Laplacian smoothing with Delaunay flips.
+  - Exact predicates come from robust-predicates (Unlicense, public domain).
+  - A batch CDT library could not do the refinement, which inserts one point at a time and reacts to encroached boundary segments.
+- Mesh targets: about 700 vertices for the coarse mesh (playable at once) and about 2600 for the fine one (at most 3000).
+- Corners sharper than 80 degrees are cut at the mesh spacing h, for two reasons:
+  - Below 60 degrees, every mesh needs a triangle with all three vertices on the boundary.
+  - Just above 60 degrees, Ruppert refinement may not terminate.
+- The tip that is cut away carries no free vertex, so it changes nothing in P1. Exact polygons (GWW) can keep it as one tip triangle instead.
 
 ### M5 Inverse problem
 Shape parameterized by a Fourier series in the radius, r(θ). Loss on scale-invariant eigenvalue ratios λ_n/λ_1 for the first k modes. Gradients come from the Hadamard shape derivative, with CMA-ES as a fallback. "Mystery drum" game mode.
