@@ -34,6 +34,9 @@ Done when motion stays locked to the sound and the frame rate holds at 60 fps.
 ### M4 Drawing to drum
 Stroke capture, then smoothing, simplification, a self-intersection check and a quality triangulation (enforce a minimum angle so thin slivers can't wreck the eigenvalues), then the solve.
 Done when a rough hand-drawn shape rings within about 1 second, and tiny, spiky or open strokes get a clear rejection, not a crash.
+Also:
+- Rerun the GWW independent-mesh convergence test with the real unstructured mesher, and rerun the disk split test on an unstructured disk.
+- Vertex cap: drawn shapes get meshed at no more than ~3k vertices for live play. The 3k gate already reaches 469 ms on its slowest run, so there is no headroom.
 
 ### M5 Inverse problem
 Shape parameterized by a Fourier series in the radius, r(θ). Loss on scale-invariant eigenvalue ratios λ_n/λ_1 for the first k modes. Gradients come from the Hadamard shape derivative, with CMA-ES as a fallback. "Mystery drum" game mode.
@@ -63,3 +66,4 @@ M6, then mic input, then extra presets. Never cut the isospectral demo.
 ## Known limits (state them honestly in the README)
 - Linear FEM has an O(h²) eigenvalue error, and the error grows for higher modes.
 - An ideal membrane, not a real drumhead (no air loading, no stiffness).
+- Driscoll (1997) reference values must be verified against the paper before appearing in the README.

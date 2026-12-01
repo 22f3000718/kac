@@ -10,9 +10,10 @@ Full plan, milestones and acceptance tests: @docs/PLAN.md
 ## Environment rules (Windows)
 - All project work lives on the D: drive. The C: drive is nearly full.
 - Project root: `D:\dev\kac`. Never create projects, clones, scratch folders or large files on C:.
-- npm cache is set to `D:\dev\npm-cache`. Do not install packages globally (`npm i -g`); use local devDependencies and `npx`.
+- npm cache is set to `D:\dev-cache\npm`. Do not install packages globally (`npm i -g`); use local devDependencies and `npx`.
 - If any tool wants to download large data (browsers for Playwright, model weights, datasets), put it under `D:\dev` and tell me first.
 - Shell may be Git Bash or PowerShell. Use paths that work on Windows.
+- Always run tests via npm test, never npx vitest directly (Windows drive-letter bug, see scripts/vitest.mjs).
 
 ## Stack
 - Vite + TypeScript (strict). Raw WebGL2, no three.js. Web Audio with AudioWorklet.
