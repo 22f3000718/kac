@@ -10,7 +10,8 @@
     "test": "node scripts/vitest.mjs run",
     "typecheck": "tsc --noEmit",
     "test:watch": "node scripts/vitest.mjs",
-    "bench:browser": "node scripts/browser-bench.mjs"
+    "bench:browser": "node scripts/browser-bench.mjs",
+    "smoke:audio": "node scripts/audio-smoke.mjs"
   },
   "devDependencies": {
     "@types/node": "^26.6.11",

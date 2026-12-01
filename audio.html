@@ -1,0 +1,41 @@
+<!doctype html>
+<html lang="en">
+  <head>
+    <meta charset="UTF-8" />
+    <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+    <title>KAC M2 audio test</title>
+    <style>
+      :root { color-scheme: dark; }
+      body { font: 14px/1.5 ui-monospace, Consolas, monospace; background: #0b0d12; color: #d8dee9; margin: 2rem; }
+      h1 { font-size: 1.1rem; font-weight: 600; margin: 0 0 0.25rem; }
+      .dim { color: #6b7385; }
+      .drums { display: flex; gap: 2rem; flex-wrap: wrap; margin: 1.25rem 0; }
+      figure { margin: 0; }
+      figcaption { margin-top: 0.4rem; }
+      canvas { width: 340px; height: 340px; cursor: crosshair; touch-action: none; display: block; }
+      .controls { display: flex; gap: 2rem; flex-wrap: wrap; align-items: center; }
+      label { display: flex; gap: 0.6rem; align-items: center; }
+      input[type='range'] { width: 180px; }
+      table { border-collapse: collapse; margin-top: 1rem; }
+      td, th { padding: 0.1rem 0.8rem; text-align: right; border-bottom: 1px solid #1f2430; }
+      th { color: #8a93a6; font-weight: 500; }
+      .pass { color: #7ee2a8; }
+      .fail { color: #ff7a85; }
+    </style>
+  </head>
+  <body>
+    <h1>M2 audio: tap a drum</h1>
+    <p class="dim">Modal synthesis from the P1 eigenmodes (40 modes, ~3k vertices). Where you strike sets the timbre.</p>
+    <div class="drums">
+      <figure><canvas id="square"></canvas><figcaption id="square-cap">square: solving...</figcaption></figure>
+      <figure><canvas id="disk"></canvas><figcaption id="disk-cap">disk: solving...</figcaption></figure>
+    </div>
+    <div class="controls">
+      <label>mallet <input id="contact" type="range" min="0" max="1" step="0.001" value="0.55" /> <span id="contact-val"></span></label>
+      <label>decay <input id="decay" type="range" min="0" max="1" step="0.001" value="0.5" /> <span id="decay-val"></span></label>
+    </div>
+    <div id="summary" class="dim">tap latency: no taps yet</div>
+    <table id="log"></table>
+    <script type="module" src="/src/audiotest/main.ts"></script>
+  </body>
+</html>
