@@ -72,6 +72,52 @@ export function contactWeight(omega: number, tau: number): number {
   return Math.abs((Math.PI * Math.PI * Math.sin(x)) / (x * (Math.PI * Math.PI - x * x)));
 }
 
+// Per-mode quantities shared by the synthesizer and the visuals. Modes at or above the cutoff are not synthesized.
+export interface ModeTuning {
+  freqs: Float64Array; // Hz
+  sigma: Float64Array; // 1/s
+  contact: Float64Array; // strike filter W(omega_n), 0 above the cutoff
+}
+
+export function tuneModes(lambdas: Float64Array, params: Pick<SynthParams, 'dampA' | 'dampB' | 'contactMs'>, sampleRate: number): ModeTuning {
+  const freqs = modeFrequencies(lambdas);
+  const sigma = modeDamping(freqs, params.dampA, params.dampB);
+  const cutoff = Math.min(20000, 0.45 * sampleRate);
+  const contact = Float64Array.from(freqs, (f) => (f < cutoff ? contactWeight(2 * Math.PI * f, params.contactMs / 1000) : 0));
+  return { freqs, sigma, contact };
+}
+
+// a_n = velocity * gain * W(omega_n) * phi_n(point), with phi_n interpolated linearly as in the P1 basis.
+export function strikeAmplitudes(
+  drum: DrumData,
+  gain: number,
+  contact: Float64Array,
+  vertices: ArrayLike<number>,
+  weights: ArrayLike<number>,
+  velocity: number,
+  out = new Float64Array(drum.nModes),
+): Float64Array {
+  const N = drum.nModes;
+  out.fill(0);
+  for (let j = 0; j < 3; j++) {
+    const w = weights[j];
+    if (w === 0) continue;
+    const base = vertices[j] * N;
+    for (let n = 0; n < N; n++) out[n] += w * drum.rows[base + n];
+  }
+  for (let n = 0; n < N; n++) out[n] *= velocity * gain * contact[n];
+  return out;
+}
+
+export function fadeLength(fadeMs: number, sampleRate: number): number {
+  return Math.round((fadeMs / 1000) * sampleRate);
+}
+
+// Gain of a stolen voice pos samples into its raised-cosine fade of len samples.
+export function stealFade(pos: number, len: number): number {
+  return pos >= len ? 0 : 0.5 * (1 + Math.cos((Math.PI * pos) / len));
+}
+
 // Level normalization: the loudest vertex gets sqrt(sum_n phi_n^2) = 1. Modes start in sine phase at
 // different frequencies, so the waveform peak tracks this root-sum-square, not the worst case sum_n |phi_n|.
 export function drumGain(drum: DrumData): number {

@@ -1,6 +1,6 @@
 import type { Location } from '../geom/locate';
 import type { DrumData, SynthParams } from './dsp/modal';
-import type { FromWorklet, ToWorklet } from './messages';
+import type { FromWorklet, StartedStrike, ToWorklet } from './messages';
 import workletUrl from './worklet.ts?worker&url';
 
 export interface StrikeTiming {
@@ -21,6 +21,7 @@ export interface StrikeTiming {
 // Main-thread side of the drum synthesizer: owns the AudioContext and the worklet node.
 export class DrumAudio {
   onTiming: ((t: StrikeTiming) => void) | null = null;
+  onStarted: ((s: StartedStrike) => void) | null = null;
   private nextId = 1;
   private readonly pending = new Map<number, { drum: string; t: number; sent: number }>();
 
@@ -29,7 +30,7 @@ export class DrumAudio {
     private readonly node: AudioWorkletNode,
     readonly analyser: AnalyserNode,
   ) {
-    node.port.onmessage = (ev: MessageEvent<FromWorklet>) => this.onStarted(ev.data);
+    node.port.onmessage = (ev: MessageEvent<FromWorklet>) => this.handleStarted(ev.data);
   }
 
   static async create(): Promise<DrumAudio> {
@@ -60,10 +61,16 @@ export class DrumAudio {
     this.send({ type: 'params', params });
   }
 
-  // eventTime: the triggering event's timeStamp (performance.now() time base).
-  strike(drum: string, at: Location, velocity: number, eventTime = performance.now()): number {
+  // Audio-clock time (s) of the sample leaving the output at performance time perfMs.
+  audioTimeAt(perfMs: number): number {
+    const ts = this.ctx.getOutputTimestamp();
+    if (ts.performanceTime && ts.contextTime !== undefined) return ts.contextTime + (perfMs - ts.performanceTime) / 1000;
+    return this.ctx.currentTime - (this.ctx.outputLatency ?? this.ctx.baseLatency ?? 0) + (perfMs - performance.now()) / 1000;
+  }
+
+  // eventTime: the triggering event's timeStamp (performance.now() time base). id: optional caller-chosen voice id.
+  strike(drum: string, at: Location, velocity: number, eventTime = performance.now(), id = this.nextId++): number {
     if (this.ctx.state !== 'running') void this.ctx.resume();
-    const id = this.nextId++;
     this.pending.set(id, { drum, t: eventTime, sent: performance.now() });
     this.send({ type: 'strike', id, drum, vertices: at.vertices, weights: at.weights, velocity });
     return id;
@@ -73,10 +80,11 @@ export class DrumAudio {
     this.node.port.postMessage(m, transfer);
   }
 
-  private onStarted(m: FromWorklet): void {
+  private handleStarted(m: FromWorklet): void {
     const now = performance.now();
     const ts = this.ctx.getOutputTimestamp();
     for (const s of m.strikes) {
+      this.onStarted?.(s);
       const p = this.pending.get(s.id);
       if (!p) continue;
       this.pending.delete(s.id);

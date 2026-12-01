@@ -1,0 +1,40 @@
+<!doctype html>
+<html lang="en">
+  <head>
+    <meta charset="UTF-8" />
+    <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+    <title>KAC M3 visuals</title>
+    <style>
+      :root { color-scheme: dark; }
+      body { font: 14px/1.5 ui-monospace, Consolas, monospace; background: #05070b; color: #d8dee9; margin: 0; }
+      header { display: flex; gap: 1.5rem; align-items: center; flex-wrap: wrap; padding: 0.8rem 1.25rem; }
+      h1 { font-size: 1rem; font-weight: 600; margin: 0; }
+      .dim { color: #6b7385; }
+      .group { display: flex; gap: 0.35rem; align-items: center; }
+      button { font: inherit; background: #111621; color: #c9d3e3; border: 1px solid #222a3a; padding: 0.2rem 0.7rem; border-radius: 4px; cursor: pointer; }
+      button.on { background: #17324a; border-color: #2f6d9c; color: #e6f4ff; }
+      input[type='range'] { width: 160px; }
+      #stage { position: relative; }
+      canvas { width: 100%; height: 72vh; display: block; cursor: crosshair; touch-action: none; }
+      #labels { position: absolute; inset: auto 0 0.6rem 0; display: flex; pointer-events: none; }
+      #labels div { flex: 1; text-align: center; color: #8fa3bf; }
+      footer { padding: 0.5rem 1.25rem; }
+    </style>
+  </head>
+  <body>
+    <header>
+      <h1>Can you hear the shape of a drum?</h1>
+      <div class="group"><button id="p-square" class="on">square</button><button id="p-gww">GWW isospectral pair</button></div>
+      <div class="group"><button id="v-live" class="on">live</button><button id="v-mode">mode</button></div>
+      <label class="group" id="mode-ctl" hidden>mode <input id="mode" type="range" min="1" max="40" step="1" value="2" /> <span id="mode-val"></span></label>
+      <label class="group">mallet <input id="contact" type="range" min="0" max="1" step="0.001" value="0.55" /></label>
+      <span class="dim">tap the drum</span>
+    </header>
+    <div id="stage">
+      <canvas id="gl"></canvas>
+      <div id="labels"></div>
+    </div>
+    <footer id="status" class="dim">solving...</footer>
+    <script type="module" src="/src/visual/main.ts"></script>
+  </body>
+</html>

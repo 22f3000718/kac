@@ -1,0 +1,22 @@
+<!doctype html>
+<html lang="en">
+  <head>
+    <meta charset="UTF-8" />
+    <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+    <title>KAC M3 GPU checks</title>
+    <style>
+      body { font: 14px/1.5 ui-monospace, Consolas, monospace; background: #0b0d12; color: #d8dee9; margin: 2rem; }
+      h1 { font-size: 1.1rem; font-weight: 600; }
+      pre { white-space: pre-wrap; }
+      .pass { color: #7ee2a8; }
+      .fail { color: #ff7a85; }
+      canvas { border: 1px solid #1f2430; margin: 0.5rem 0.5rem 0 0; image-rendering: pixelated; }
+    </style>
+  </head>
+  <body>
+    <h1>M3 GPU checks: shader displacement readback and nodal-line pixels</h1>
+    <pre id="out">running...</pre>
+    <div id="shots"></div>
+    <script type="module" src="/src/glcheck/main.ts"></script>
+  </body>
+</html>

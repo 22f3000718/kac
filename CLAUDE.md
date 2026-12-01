@@ -43,7 +43,12 @@ Full plan, milestones and acceptance tests: @docs/PLAN.md
   - Strike filter is a raised-cosine contact in time (duration contactMs); pitch is one global constant, f_n = PITCH_C sqrt(lambda_n), so size counts; a disk of radius R_REF = 1 world unit plays A2. pitchScale clamps f_1 to [55, 440] Hz.
   - Click test threshold is Bernstein's bound 2 pi f_max P / fs, with a hard-cut negative control. Strikes arriving in one 128-frame quantum start together and add coherently (worst case for the limiter).
   - `npm run smoke:audio` clicks audio.html in headless Chrome. Keep page redraws cheap: a busy main thread delayed taps by ~500 ms.
-- [ ] M3 Visuals
+- [x] M3 Visuals (2026-12-01). 51 tests pass. GPU checks (npm run check:visual) pass on Intel Iris Xe (headless Chrome, D3D11): readback max |GPU - CPU| 1.4e-6; nodal pixels within 0.75 px of the CPU P1 zero set, modes 1-10 on the square. Smoke (npm run smoke:visual): 145 fps headless, main-thread frame work p95 0.6 ms, tap latency median 16.8 ms with the renderer running. Needs a headed check.
+  - Mode texture: RGBA32F, 2048 wide, a vertex owns ceil(nModes/4) texels in one row (417,792 vertices at 40 modes); above that packModes throws.
+  - Drawn without indices: each corner carries its triangle's three vertex ids, so the fragment shader gets the three field values (flat) and draws the exact P1 zero set per triangle, at a screen-space distance from barycentric derivatives. Field values below 1e-6 max|phi| count as zero.
+  - Visual state (src/visual/voices.ts) mirrors the synth from the same strike events with the DSP formulas (tuneModes, strikeAmplitudes, stealFade); the worklet reports start frame and stolen/dropped voice ids only. Worklet logic lives in src/audio/dsp/engine.ts so Node tests drive it. Visual phase uses omega_n F_VIS / f_1 with F_VIS = 1.75 Hz; envelopes run in real time.
+  - Pitch is one global constant (f_n = PITCH_C sqrt(lambda_n)); see the pitch commit.
+  - M1 gate measured 482 to 576 ms during this session with the machine 40-50% busy (Node 309 ms vs 255 baseline, solver unchanged); rerun on an idle machine.
 - [ ] M4 Drawing to drum
 - [ ] M5 Inverse problem
 - [ ] M6 Claude layer (optional)

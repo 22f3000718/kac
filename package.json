@@ -11,7 +11,9 @@
     "typecheck": "tsc --noEmit",
     "test:watch": "node scripts/vitest.mjs",
     "bench:browser": "node scripts/browser-bench.mjs",
-    "smoke:audio": "node scripts/audio-smoke.mjs"
+    "smoke:audio": "node scripts/audio-smoke.mjs",
+    "check:visual": "node scripts/visual-check.mjs",
+    "smoke:visual": "node scripts/visual-smoke.mjs"
   },
   "devDependencies": {
     "@types/node": "^26.6.11",

@@ -27,9 +27,18 @@ export interface StrikeMessage {
 
 export type ToWorklet = DrumMessage | ParamsMessage | StrikeMessage;
 
+// When a strike started (audio frame) and which voices it ended: no amplitude data comes back.
+export interface StartedStrike {
+  id: number;
+  frame: number;
+  stole: boolean;
+  stolenId: number | null;
+  dropped: number[];
+}
+
 export interface StartedMessage {
   type: 'started';
-  strikes: { id: number; frame: number; stole: boolean }[];
+  strikes: StartedStrike[];
   voices: number;
 }
 

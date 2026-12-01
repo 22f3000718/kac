@@ -1,14 +1,15 @@
-import { contactWeight, DEFAULT_PARAMS, drumGain, modeDamping, modeFrequencies, type DrumData, type SynthParams } from './modal';
+import { DEFAULT_PARAMS, drumGain, fadeLength, stealFade, strikeAmplitudes, tuneModes, type DrumData, type ModeTuning, type SynthParams } from './modal';
 
 interface DrumState {
   data: DrumData;
   gain: number;
-  weights: Float64Array; // contact filter per mode
+  tuning: ModeTuning;
   cr: Float64Array; // per-sample multiplier c_n = exp((-sigma_n + i omega_n) / fs)
   ci: Float64Array;
 }
 
 interface Voice {
+  id: number;
   drum: DrumState;
   re: Float64Array; // phasor z_n; the voice outputs sum_n Im(z_n)
   im: Float64Array;
@@ -17,6 +18,8 @@ interface Voice {
 
 export interface StrikeResult {
   stole: boolean;
+  stolenId: number | null; // voice put into its steal fade by this strike
+  dropped: number[]; // fading voices cut by the burst guard
   amplitudes: Float64Array;
 }
 
@@ -34,6 +37,7 @@ export class ModalSynth {
   private voices: Voice[] = [];
   private pool: Voice[] = [];
   private tmp = new Float64Array(128);
+  private nextId = -1; // ids for strikes that bring none; callers use ids >= 0
 
   constructor(sampleRate: number, params: Partial<SynthParams> = {}) {
     this.sampleRate = sampleRate;
@@ -48,7 +52,7 @@ export class ModalSynth {
   // Each drum is prepared once; strikes then select it by id. Voices already ringing keep their own drum.
   loadDrum(id: string, data: DrumData): void {
     const n = data.nModes;
-    const d: DrumState = { data, gain: drumGain(data), weights: new Float64Array(n), cr: new Float64Array(n), ci: new Float64Array(n) };
+    const d: DrumState = { data, gain: drumGain(data), tuning: tuneModes(data.lambdas, this.params, this.sampleRate), cr: new Float64Array(n), ci: new Float64Array(n) };
     this.tune(d);
     this.drums.set(id, d);
     if (!this.drum) this.drum = d;
@@ -76,57 +80,59 @@ export class ModalSynth {
   }
 
   private tune(d: DrumState): void {
-    const { dampA, dampB, contactMs } = this.params;
-    const freqs = modeFrequencies(d.data.lambdas);
-    const sigma = modeDamping(freqs, dampA, dampB);
-    const nyq = Math.min(20000, 0.45 * this.sampleRate);
+    d.tuning = tuneModes(d.data.lambdas, this.params, this.sampleRate);
+    const { freqs, sigma } = d.tuning;
     for (let n = 0; n < d.data.nModes; n++) {
       const w = (2 * Math.PI * freqs[n]) / this.sampleRate;
       const r = Math.exp(-sigma[n] / this.sampleRate);
       d.cr[n] = r * Math.cos(w);
       d.ci[n] = r * Math.sin(w);
-      d.weights[n] = freqs[n] < nyq ? contactWeight(2 * Math.PI * freqs[n], contactMs / 1000) : 0;
     }
   }
 
   // Strike at the point with barycentric weights over three mesh vertices.
-  // a_n = velocity * gain * W(omega_n) * phi_n(point), phi_n interpolated linearly as in the P1 basis.
-  strike(vertices: ArrayLike<number>, weights: ArrayLike<number>, velocity: number, drumId?: string): StrikeResult {
+  strike(vertices: ArrayLike<number>, weights: ArrayLike<number>, velocity: number, drumId?: string, voiceId = this.nextId--): StrikeResult {
     if (drumId !== undefined) this.selectDrum(drumId);
     const d = this.drum;
     if (!d) throw new Error('no drum loaded');
     const N = d.data.nModes;
-    const rows = d.data.rows;
-    const amps = new Float64Array(N);
-    for (let j = 0; j < 3; j++) {
-      const w = weights[j];
-      if (w === 0) continue;
-      const base = vertices[j] * N;
-      for (let n = 0; n < N; n++) amps[n] += w * rows[base + n];
-    }
-    for (let n = 0; n < N; n++) amps[n] *= velocity * d.gain * d.weights[n];
+    const amps = strikeAmplitudes(d.data, d.gain, d.tuning.contact, vertices, weights, velocity);
 
-    let stole = false;
+    let stolenId: number | null = null;
     if (this.soundingVoices >= this.params.maxVoices) {
       const oldest = this.voices.find((v) => v.fadePos < 0);
       if (oldest) {
-        stole = true;
+        stolenId = oldest.id;
         this.stats.steals++;
-        if (this.fadeLength() > 0) oldest.fadePos = 0;
+        if (this.fadeLen() > 0) oldest.fadePos = 0;
         else this.release(this.voices.indexOf(oldest));
       }
     }
     // Pathological burst (more strikes than voices within one fade): drop the oldest fading voice.
-    while (this.voices.length >= 2 * this.params.maxVoices + 4) this.release(0);
+    const dropped: number[] = [];
+    while (this.voices.length >= 2 * this.params.maxVoices + 4) {
+      dropped.push(this.voices[0].id);
+      this.release(0);
+    }
 
     const v = this.alloc(N);
+    v.id = voiceId;
     v.drum = d;
     v.re.set(amps);
     v.im.fill(0, 0, N);
     v.fadePos = -1;
     this.voices.push(v);
     this.stats.strikes++;
-    return { stole, amplitudes: amps };
+    return { stole: stolenId !== null, stolenId, dropped, amplitudes: amps };
+  }
+
+  // |z_n| times the steal-fade gain of the voice with this id, at the next sample to be rendered; false if gone.
+  voiceEnvelope(id: number, out: Float64Array): boolean {
+    const v = this.voices.find((x) => x.id === id);
+    if (!v) return false;
+    const g = v.fadePos < 0 ? 1 : stealFade(v.fadePos, this.fadeLen());
+    for (let n = 0; n < v.drum.data.nModes; n++) out[n] = g * Math.hypot(v.re[n], v.im[n]);
+    return true;
   }
 
   // Overwrites out with the mix of all voices.
@@ -135,7 +141,7 @@ export class ModalSynth {
     if (this.tmp.length < out.length) this.tmp = new Float64Array(out.length);
     const len = out.length;
     const tmp = this.tmp;
-    const fadeLen = this.fadeLength();
+    const fadeLen = this.fadeLen();
     for (let vi = 0; vi < this.voices.length; ) {
       const v = this.voices[vi];
       const { cr, ci } = v.drum;
@@ -164,8 +170,7 @@ export class ModalSynth {
       if (v.fadePos < 0) {
         for (let k = 0; k < len; k++) out[k] += tmp[k];
       } else {
-        // Raised-cosine fade to zero over fadeLen samples.
-        for (let k = 0; k < len && v.fadePos < fadeLen; k++, v.fadePos++) out[k] += tmp[k] * 0.5 * (1 + Math.cos((Math.PI * v.fadePos) / fadeLen));
+        for (let k = 0; k < len && v.fadePos < fadeLen; k++, v.fadePos++) out[k] += tmp[k] * stealFade(v.fadePos, fadeLen);
         if (v.fadePos >= fadeLen) done = true;
       }
       if (done) this.release(vi);
@@ -173,15 +178,15 @@ export class ModalSynth {
     }
   }
 
-  private fadeLength(): number {
-    return Math.round((this.params.fadeMs / 1000) * this.sampleRate);
+  private fadeLen(): number {
+    return fadeLength(this.params.fadeMs, this.sampleRate);
   }
 
   private alloc(n: number): Voice {
     for (let i = this.pool.length - 1; i >= 0; i--) {
       if (this.pool[i].re.length >= n) return this.pool.splice(i, 1)[0];
     }
-    return { drum: this.drum!, re: new Float64Array(n), im: new Float64Array(n), fadePos: -1 };
+    return { id: 0, drum: this.drum!, re: new Float64Array(n), im: new Float64Array(n), fadePos: -1 };
   }
 
   private release(i: number): void {

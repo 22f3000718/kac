@@ -1,6 +1,6 @@
 import { DrumAudio, type StrikeTiming } from '../audio/drumAudio';
 import { makeDrumData, modeFrequency } from '../audio/dsp/modal';
-import { locate } from '../geom/locate';
+import { PointLocator } from '../geom/locator';
 import { SpectralWorker } from '../spectral/client';
 import type { Mesh } from '../spectral/mesh';
 import { diskMesh } from '../spectral/meshgen/disk';
@@ -158,10 +158,11 @@ async function main(): Promise<void> {
     pads.push(pad);
     const ratios = Array.from(spec.values.slice(1, 6), (l) => Math.sqrt(l / spec.values[0]).toFixed(3)).join(', ');
     document.getElementById(`${id}-cap`)!.textContent = `${id}: ${spec.nVertices} vertices, f1 ${f1.toFixed(2)} Hz (${noteName(f1)}), f_n/f1 = ${ratios}, ...`;
+    const locator = new PointLocator(mesh);
     canvas.addEventListener('pointerdown', (ev) => {
       const r = canvas.getBoundingClientRect();
       const [x, y] = pad.toMesh(ev.clientX - r.left, ev.clientY - r.top);
-      const hit = locate(mesh, x, y);
+      const hit = locator.locate(x, y);
       if (!hit) {
         state.missed++;
         return;
