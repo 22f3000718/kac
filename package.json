@@ -1,0 +1,21 @@
+{
+  "name": "kac",
+  "private": true,
+  "version": "0.0.0",
+  "type": "module",
+  "scripts": {
+    "dev": "vite",
+    "build": "tsc --noEmit && vite build",
+    "preview": "vite preview",
+    "test": "node scripts/vitest.mjs run",
+    "typecheck": "tsc --noEmit",
+    "test:watch": "node scripts/vitest.mjs",
+    "bench:browser": "node scripts/browser-bench.mjs"
+  },
+  "devDependencies": {
+    "@types/node": "^26.6.11",
+    "typescript": "^7.0.2",
+    "vite": "^8.4.0",
+    "vitest": "^5.1.2"
+  }
+}

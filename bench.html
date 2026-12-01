@@ -1,0 +1,24 @@
+<!doctype html>
+<html lang="en">
+  <head>
+    <meta charset="UTF-8" />
+    <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+    <title>KAC M1 solver benchmark</title>
+    <style>
+      body { font: 14px/1.5 ui-monospace, Consolas, monospace; background: #0b0d12; color: #d8dee9; margin: 2rem; }
+      h1 { font-size: 1.1rem; font-weight: 600; }
+      table { border-collapse: collapse; margin: 1rem 0; }
+      td, th { padding: 0.15rem 0.9rem; text-align: right; border-bottom: 1px solid #1f2430; }
+      th { color: #8a93a6; font-weight: 500; }
+      .pass { color: #7ee2a8; }
+      .fail { color: #ff7a85; }
+      .dim { color: #6b7385; }
+    </style>
+  </head>
+  <body>
+    <h1>M1 gate: ~3k-vertex disk, 40 modes, solved in a Web Worker</h1>
+    <p class="dim">11 runs. Run 1 is warm-up and excluded. Gate: median round trip under 500 ms.</p>
+    <div id="out">running...</div>
+    <script type="module" src="/src/bench/main.ts"></script>
+  </body>
+</html>
