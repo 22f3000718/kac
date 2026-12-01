@@ -31,24 +31,28 @@ export function orientCCW(vertices: Float64Array, triangles: Int32Array): void {
   }
 }
 
-// 1 for vertices on an edge used by exactly one triangle.
-export function boundaryVertexMask(mesh: Mesh): Uint8Array {
+// Edges used by exactly one triangle, as [a0, b0, a1, b1, ...] in the direction of their triangle (counter-clockwise
+// around the domain).
+export function boundaryEdges(mesh: Mesh): Int32Array {
   const nv = vertexCount(mesh);
   const t = mesh.triangles;
-  const count = new Map<number, number>();
+  const seen = new Map<number, number>();
   for (let e = 0; e < t.length; e += 3) {
     for (let k = 0; k < 3; k++) {
       const a = t[e + k];
       const b = t[e + ((k + 1) % 3)];
       const key = a < b ? a * nv + b : b * nv + a;
-      count.set(key, (count.get(key) ?? 0) + 1);
+      seen.set(key, seen.has(key) ? -1 : a * nv + b);
     }
   }
-  const mask = new Uint8Array(nv);
-  for (const [key, c] of count) {
-    if (c !== 1) continue;
-    mask[Math.floor(key / nv)] = 1;
-    mask[key % nv] = 1;
-  }
+  const out: number[] = [];
+  for (const d of seen.values()) if (d >= 0) out.push(Math.floor(d / nv), d % nv);
+  return Int32Array.from(out);
+}
+
+// 1 for vertices on an edge used by exactly one triangle.
+export function boundaryVertexMask(mesh: Mesh): Uint8Array {
+  const mask = new Uint8Array(vertexCount(mesh));
+  for (const v of boundaryEdges(mesh)) mask[v] = 1;
   return mask;
 }

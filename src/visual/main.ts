@@ -6,8 +6,7 @@ import { lookAt, multiply, perspective, pickPlane, type Mat4 } from '../render/g
 import { MAX_MODE_TEXELS } from '../render/shaders';
 import { SpectralWorker } from '../spectral/client';
 import type { Mesh } from '../spectral/mesh';
-import { gwwMesh } from '../spectral/meshgen/gww';
-import { rectangleMesh } from '../spectral/meshgen/rectangle';
+import { PRESET_DRUMS } from '../drums/presets';
 import { F_VIS, VisualVoices } from './voices';
 
 const NC = 4 * MAX_MODE_TEXELS;
@@ -67,11 +66,9 @@ async function main(): Promise<void> {
   // Same three meshes for solver, sound and picture. GWW drums share one reference mesh (exactly isospectral).
   const solver = new SpectralWorker();
   const drums = new Map<string, Drum>();
-  for (const [id, label, mesh] of [
-    ['square', 'square', rectangleMesh(1, 1, 54, 54)],
-    ['gwwA', 'GWW drum A', gwwMesh('A', 28)],
-    ['gwwB', 'GWW drum B', gwwMesh('B', 28)],
-  ] as const) {
+  for (const preset of PRESET_DRUMS) {
+    const { id, label } = preset;
+    const mesh = preset.mesh();
     const s = await solver.solve(mesh, { nev: 40 });
     const data = makeDrumData(s.values, s.modes, s.nVertices);
     audio.loadDrum(id, data);
@@ -193,6 +190,7 @@ async function main(): Promise<void> {
         d.field[n] = 1;
       }
       d.renderer.draw(d.viewProj, d.disp, d.field, { height, lineHalfWidth: 0.85 * dpr, lineGain, tint: view === 'live' ? 0.4 : 1 });
+      d.renderer.drawRim(d.viewProj, { viewport: [d.viewport[2], d.viewport[3]], halfWidth: 1.0 * dpr, color: [0.42, 0.6, 0.85], depthBias: 2e-4 });
     }
     keep(state.frameMs, performance.now() - t0);
     if (now - lastStatus > 500) {

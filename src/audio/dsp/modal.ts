@@ -50,7 +50,8 @@ export function modeFrequencies(lambdas: Float64Array): Float64Array {
 }
 
 // Factor k to scale a shape by so that its fundamental lies in [F1_MIN, F1_MAX]; 1 if it already does.
-// The shape scaled by k has lambda_1 / k^2, so its fundamental is f_1 / k.
+// The shape scaled by k has lambda_1 / k^2, so its fundamental is f_1 / k. A check, never applied: the pitch range is
+// enforced by limiting the size of what the UI accepts, so for every accepted drum this is exactly 1.
 export function pitchScale(lambda1: number): number {
   const f1 = modeFrequency(lambda1);
   if (f1 > F1_MAX) return f1 / F1_MAX;

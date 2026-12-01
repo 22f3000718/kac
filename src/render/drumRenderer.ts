@@ -1,14 +1,16 @@
 import type { DrumData } from '../audio/dsp/modal';
-import type { Mesh } from '../spectral/mesh';
+import { boundaryEdges, boundaryVertexMask, type Mesh } from '../spectral/mesh';
 import { compileProgram, uniforms, type Mat4 } from './gl';
 import { packModes, type ModePack } from './modePack';
-import { DRUM_FS, DRUM_VS, MAX_MODE_TEXELS, PROBE_FS, PROBE_VS } from './shaders';
+import { DRUM_FS, DRUM_VS, MAX_MODE_TEXELS, PROBE_FS, PROBE_VS, RIM_FS, RIM_VS } from './shaders';
 
 interface Programs {
   drum: WebGLProgram;
   drumU: Record<string, WebGLUniformLocation>;
   probe: WebGLProgram;
   probeU: Record<string, WebGLUniformLocation>;
+  rim: WebGLProgram;
+  rimU: Record<string, WebGLUniformLocation>;
 }
 
 export const ZERO_EPS = 1e-6;
@@ -20,7 +22,8 @@ function programs(gl: WebGL2RenderingContext): Programs {
   if (!p) {
     const drum = compileProgram(gl, DRUM_VS, DRUM_FS);
     const probe = compileProgram(gl, PROBE_VS, PROBE_FS);
-    p = { drum, drumU: uniforms(gl, drum), probe, probeU: uniforms(gl, probe) };
+    const rim = compileProgram(gl, RIM_VS, RIM_FS);
+    p = { drum, drumU: uniforms(gl, drum), probe, probeU: uniforms(gl, probe), rim, rimU: uniforms(gl, rim) };
     programCache.set(gl, p);
   }
   return p;
@@ -34,6 +37,14 @@ export interface DrawOptions {
   debug?: boolean;
 }
 
+export interface RimOptions {
+  viewport: [number, number]; // px
+  halfWidth: number; // px
+  color: [number, number, number];
+  depthBias?: number; // NDC
+  debug?: boolean;
+}
+
 // One drum on the GPU: positions, triangle indices and the packed eigenvectors are uploaded once.
 // Per frame only uniforms change: 4 * MAX_MODE_TEXELS coefficients for the displacement and for the nodal field.
 export class DrumRenderer {
@@ -43,6 +54,8 @@ export class DrumRenderer {
   private readonly vao: WebGLVertexArrayObject;
   private readonly texture: WebGLTexture;
   private readonly corners: number;
+  private readonly rimVao: WebGLVertexArrayObject;
+  private readonly rimEdges: number;
   readonly modeMax: Float64Array; // max_v |phi_n(v)|
 
   constructor(
@@ -84,7 +97,36 @@ export class DrumRenderer {
     gl.bufferData(gl.ARRAY_BUFFER, ids, gl.STATIC_DRAW);
     gl.enableVertexAttribArray(1);
     gl.vertexAttribIPointer(1, 3, gl.INT, 0, 0);
+    const bndMask = boundaryVertexMask(mesh);
+    const bnd = new Int32Array(t.length);
+    for (let e = 0; e < t.length; e += 3) {
+      const m = bndMask[t[e]] | (bndMask[t[e + 1]] << 1) | (bndMask[t[e + 2]] << 2);
+      bnd.fill(m, e, e + 3);
+    }
+    const bndBuf = gl.createBuffer()!;
+    gl.bindBuffer(gl.ARRAY_BUFFER, bndBuf);
+    gl.bufferData(gl.ARRAY_BUFFER, bnd, gl.STATIC_DRAW);
+    gl.enableVertexAttribArray(2);
+    gl.vertexAttribIPointer(2, 1, gl.INT, 0, 0);
     this.corners = t.length;
+    gl.bindVertexArray(null);
+
+    // Rim: one instance per boundary edge, endpoints (a, b) as per-instance attributes.
+    const be = boundaryEdges(mesh);
+    const ends = new Float32Array(2 * be.length);
+    for (let i = 0; i < be.length; i++) ends.set([v[2 * be[i]], v[2 * be[i] + 1]], 2 * i);
+    this.rimEdges = be.length / 2;
+    this.rimVao = gl.createVertexArray()!;
+    gl.bindVertexArray(this.rimVao);
+    const rimBuf = gl.createBuffer()!;
+    gl.bindBuffer(gl.ARRAY_BUFFER, rimBuf);
+    gl.bufferData(gl.ARRAY_BUFFER, ends, gl.STATIC_DRAW);
+    gl.enableVertexAttribArray(0);
+    gl.vertexAttribPointer(0, 2, gl.FLOAT, false, 16, 0);
+    gl.vertexAttribDivisor(0, 1);
+    gl.enableVertexAttribArray(1);
+    gl.vertexAttribPointer(1, 2, gl.FLOAT, false, 16, 8);
+    gl.vertexAttribDivisor(1, 1);
     gl.bindVertexArray(null);
     this.modeMax = new Float64Array(data.nModes);
     for (let v = 0; v < data.nVertices; v++) for (let n = 0; n < data.nModes; n++) this.modeMax[n] = Math.max(this.modeMax[n], Math.abs(data.rows[v * data.nModes + n]));
@@ -125,6 +167,27 @@ export class DrumRenderer {
     gl.bindVertexArray(this.vao);
     gl.drawArrays(gl.TRIANGLES, 0, this.corners);
     gl.bindVertexArray(null);
+  }
+
+  // The boundary as a line of constant pixel width, independent of the field. Blends over what is drawn (premultiplied).
+  drawRim(viewProj: Mat4, o: RimOptions): void {
+    const gl = this.gl;
+    const { rim, rimU: u } = programs(gl);
+    gl.useProgram(rim);
+    gl.uniformMatrix4fv(u.uViewProj, false, viewProj);
+    gl.uniform2f(u.uViewport, o.viewport[0], o.viewport[1]);
+    gl.uniform1f(u.uHalfWidth, o.halfWidth);
+    gl.uniform1f(u.uDepthBias, o.depthBias ?? 0);
+    gl.uniform3f(u.uColor, ...o.color);
+    gl.uniform1i(u.uDebug, o.debug ? 1 : 0);
+    gl.enable(gl.BLEND);
+    gl.blendFunc(gl.ONE, gl.ONE_MINUS_SRC_ALPHA);
+    gl.depthMask(false);
+    gl.bindVertexArray(this.rimVao);
+    gl.drawArraysInstanced(gl.TRIANGLE_STRIP, 0, 4, this.rimEdges);
+    gl.bindVertexArray(null);
+    gl.depthMask(true);
+    gl.disable(gl.BLEND);
   }
 
   // Field values below 1e-6 of their largest possible size are numerical zeros (eigenvectors are stored as

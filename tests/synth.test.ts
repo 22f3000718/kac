@@ -294,6 +294,70 @@ describe('M2 modal synthesis on rendered buffers', () => {
     expect(cases[5].r.stealJump).toBeGreaterThan(cases[5].r.bound);
   });
 
+  it('realistic play, hardest stick, 30 s: limiter gain reduction under 1 dB and no clicks at the output', () => {
+    // Human tapping: inter-onset intervals 150 to 500 ms, with 30% fast flams and rolls at 70 to 150 ms (up to
+    // ~14 taps/s), uniformly random points over the membrane, velocity 0.5 to 1, 0.25 ms contact.
+    const SECONDS = 30;
+    const rnd = mulberry32(2026);
+    const t = mesh.triangles;
+    const areas = new Float64Array(t.length / 3);
+    let total = 0;
+    for (let e = 0; e < areas.length; e++) {
+      const [a, b, c] = [t[3 * e], t[3 * e + 1], t[3 * e + 2]];
+      const v = mesh.vertices;
+      total += Math.abs((v[2 * b] - v[2 * a]) * (v[2 * c + 1] - v[2 * a + 1]) - (v[2 * c] - v[2 * a]) * (v[2 * b + 1] - v[2 * a + 1]));
+      areas[e] = total;
+    }
+    const hits: Hit[] = [];
+    for (let time = 0.05; time < SECONDS - 0.5; time += rnd() < 0.3 ? 0.07 + 0.08 * rnd() : 0.15 + 0.35 * rnd()) {
+      const target = rnd() * total;
+      let lo = 0;
+      let hi = areas.length - 1;
+      while (lo < hi) {
+        const mid = (lo + hi) >> 1;
+        if (areas[mid] < target) lo = mid + 1;
+        else hi = mid;
+      }
+      const r1 = Math.sqrt(rnd());
+      const r2 = rnd();
+      hits.push({ t: time, vertices: [t[3 * lo], t[3 * lo + 1], t[3 * lo + 2]], weights: [1 - r1, r1 * (1 - r2), r1 * r2], velocity: 0.5 + 0.5 * rnd() });
+    }
+    const params = { contactMs: 0.25 };
+    const synth = new ModalSynth(FS, params);
+    synth.setDrum(drum);
+    const mix = render(synth, null, hits, SECONDS).out;
+    for (let i = 0; i < mix.length; i++) mix[i] *= synth.params.masterGain;
+    const synth2 = new ModalSynth(FS, params);
+    synth2.setDrum(drum);
+    const { out, steals } = render(synth2, new MasterBus(FS), hits, SECONDS);
+
+    // Gain reduction = the bus's instantaneous gain out / (mix entering the bus), where the mix is audible.
+    let grDb = 0;
+    let grSamples = 0;
+    let peakIn = 0;
+    let peakOut = 0;
+    for (let i = 0; i < out.length; i++) {
+      peakIn = Math.max(peakIn, Math.abs(mix[i]));
+      peakOut = Math.max(peakOut, Math.abs(out[i]));
+      if (Math.abs(mix[i]) < 1e-3) continue;
+      const g = -dbfs(out[i] / mix[i]);
+      if (g > 1e-9) grSamples++;
+      grDb = Math.max(grDb, g);
+    }
+    const fMax = modeFrequencies(drum.lambdas)[drum.nModes - 1];
+    const bound = (2 * Math.PI * fMax * peakOut) / FS;
+    let jump = 0;
+    for (let i = 0; i + 1 < out.length; i++) jump = Math.max(jump, Math.abs(out[i + 1] - out[i]));
+    console.log(
+      `realistic play: ${hits.length} taps in ${SECONDS} s (${(hits.length / SECONDS).toFixed(1)}/s), ${steals.length} steals, contact 0.25 ms\n` +
+        `mix into bus peak ${dbfs(peakIn).toFixed(2)} dBFS, output peak ${dbfs(peakOut).toFixed(2)} dBFS, ` +
+        `max gain reduction ${grDb.toFixed(3)} dB (${((100 * grSamples) / out.length).toFixed(2)}% of samples reduced)\n` +
+        `output max jump ${jump.toFixed(5)}, Bernstein bound at output peak ${bound.toFixed(5)} (ratio ${(jump / bound).toFixed(3)})`,
+    );
+    expect(grDb).toBeLessThan(1);
+    expect(jump).toBeLessThan(bound);
+  });
+
   it('scaling a shape by k divides every frequency by k (solver and synthesizer)', () => {
     // FEM is exactly scale-covariant: K is invariant and M scales by k^2, so lambda_n(k) = lambda_n / k^2.
     const base = gwwMesh('A', 12);
