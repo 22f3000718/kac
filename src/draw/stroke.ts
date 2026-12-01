@@ -109,9 +109,9 @@ export function strokeToShape(samples: ArrayLike<number>): DrawnShape | Rejectio
   const h = spacingFor(Math.abs(a0), perimeter(world), FINE.target);
   world = mergeShortEdges(world, h);
   if (world.length < 6 || !(signedArea(world) > 0) || selfIntersects(world)) return { ok: false, reason: 'thin', detail: 'collapses at the mesh scale' };
-  // Corners sharper than SHARP_CORNER (80 degrees) are cut at distance h: below 60 degrees no mesh avoids a triangle
-  // with all three vertices on the boundary, and just above it refinement may not terminate. The eigenfunctions vanish
-  // at such a corner like r^(pi / theta), faster than r^2.25.
+  // Corners sharper than SHARP_CORNER (80 degrees) are cut at distance h: below 50 degrees no 25-degree mesh avoids a
+  // triangle with all three vertices on the boundary, and near 60 degrees refinement may not terminate. This truncates
+  // the drum at mesh scale; the eigenfunctions vanish at such a corner like r^(pi / theta), faster than r^2.25.
   const clip = clipSharpCorners(world, h, SHARP_CORNER);
   if (clip.tips.length && selfIntersects(clip.poly)) return { ok: false, reason: 'thin', detail: 'a sharp spike touches another part of the outline' };
   world = clip.poly;

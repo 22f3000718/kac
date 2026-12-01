@@ -1,6 +1,6 @@
 import { describe, expect, it } from 'vitest';
 import { interiorAngle, signedArea } from '../src/geom/polygon';
-import { meshPolygon, meshToTarget } from '../src/mesh/mesher';
+import { meshPolygon, meshToTarget, SHARP_CORNER } from '../src/mesh/mesher';
 import { checkMesh } from '../src/mesh/quality';
 import { gwwPolygon } from '../src/spectral/meshgen/gww';
 
@@ -31,15 +31,15 @@ describe('quality mesher', () => {
     console.log(rows.join('\n'));
   });
 
-  it('GWW outlines: 45-degree corners kept as one tip triangle each, everything else meets the rules', () => {
+  it('GWW outlines: corners under 80 degrees (the two 45-degree ones) kept as one tip triangle each, everything else meets the rules', () => {
     for (const d of ['A', 'B'] as const) {
       const poly = gwwPolygon(d);
       expect(signedArea(poly)).toBeCloseTo(3.5, 12);
-      const sharp = Array.from({ length: poly.length / 2 }, (_, i) => interiorAngle(poly, i)).filter((a) => a < Math.PI / 3).length;
+      const sharp = Array.from({ length: poly.length / 2 }, (_, i) => interiorAngle(poly, i)).filter((a) => a < SHARP_CORNER).length;
       const r = meshPolygon(poly, { h: 0.05, sharpCorners: 'ear' });
       if (!r.ok) throw new Error(`${d}: ${r.reason} ${r.detail}`);
       const q = checkMesh(r.mesh, poly);
-      console.log(`GWW ${d}: ${poly.length / 2} corners (${sharp} sharper than 60 deg), ${q.vertices} vertices, min angle ${q.minAngle.toFixed(2)}, all-boundary ${q.allBoundaryTriangles}, ${r.stats.ms.toFixed(1)} ms ${q.detail}`);
+      console.log(`GWW ${d}: ${poly.length / 2} corners (${sharp} sharper than 80 deg), ${q.vertices} vertices, min angle ${q.minAngle.toFixed(2)}, all-boundary ${q.allBoundaryTriangles}, ${r.stats.ms.toFixed(1)} ms ${q.detail}`);
       expect(q.conforming).toBe(true);
       expect(q.manifold).toBe(true);
       expect(q.minAngle).toBeGreaterThanOrEqual(25);

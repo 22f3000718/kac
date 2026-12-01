@@ -49,10 +49,11 @@ Decisions taken in M4:
   - Exact predicates come from robust-predicates (Unlicense, public domain).
   - A batch CDT library could not do the refinement, which inserts one point at a time and reacts to encroached boundary segments.
 - Mesh targets: about 700 vertices for the coarse mesh (playable at once) and about 2600 for the fine one (at most 3000).
-- Corners sharper than 80 degrees are cut at the mesh spacing h, for two reasons:
-  - Below 60 degrees, every mesh needs a triangle with all three vertices on the boundary.
-  - Just above 60 degrees, Ruppert refinement may not terminate.
-- The tip that is cut away carries no free vertex, so it changes nothing in P1. Exact polygons (GWW) can keep it as one tip triangle instead.
+- Corners sharper than 80 degrees are cut at the mesh spacing h.
+  - With a 25-degree minimum angle, an all-boundary triangle is forced only below 50 degrees: the triangles at a corner of angle theta split it into pieces of at least 25 degrees, so a corner under 50 degrees holds a single triangle, whose other two vertices lie on the two boundary edges.
+  - The cut is set at 80 degrees because Ruppert refinement has trouble near 60 degrees: its termination proof needs input angles of at least 60 degrees, and corners just above that made the two segments meeting there keep splitting each other (fuzz case #813 at 61, 64 and 72 degrees never finished).
+- Cutting a tip changes the continuous domain at mesh scale: the drum that is solved is the truncated outline. Near a corner of angle theta the eigenfunctions vanish like r^(pi/theta), so removing a tip of size h moves lambda by about h^(2 pi/theta) (h^4.5 or less here), but it is a change of domain, not of discretization.
+- Exact polygons (GWW) may instead keep the tip as one triangle with all three vertices on the boundary. That triangle carries no free vertex, so the FEM problem is the same as on the truncated domain; this equivalence is about the discrete problem only.
 
 ### M5 Inverse problem
 Shape parameterized by a Fourier series in the radius, r(θ). Loss on scale-invariant eigenvalue ratios λ_n/λ_1 for the first k modes. Gradients come from the Hadamard shape derivative, with CMA-ES as a fallback. "Mystery drum" game mode.

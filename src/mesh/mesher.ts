@@ -3,8 +3,9 @@ import type { Mesh } from '../spectral/mesh';
 import { mulberry32 } from '../spectral/rng';
 import { Triangulation } from './cdt';
 
-// Corners below 80 degrees are cut (or kept as one tip triangle): below 60 every mesh needs an all-boundary triangle
-// there, and just above 60 Ruppert refinement can keep splitting the two segments that meet at the corner.
+// Corners below 80 degrees are cut (or kept as one tip triangle). With a 25-degree minimum angle an all-boundary
+// triangle is forced only below 50 degrees; the cut sits higher because near 60 degrees Ruppert refinement can keep
+// splitting the two segments that meet at the corner.
 export const SHARP_CORNER = (80 * Math.PI) / 180;
 
 export interface MeshOptions {
