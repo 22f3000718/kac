@@ -40,7 +40,7 @@ Full plan, milestones and acceptance tests: @docs/PLAN.md
   - Run tests with `npm test` (launcher fixes a Vitest d:\ vs D:\ drive-letter bug on Windows). Browser gate: `npm run bench:browser` or `npm run dev` and open /bench.html.
 - [x] M2 Audio (2026-12-01). 39 tests pass. Headless Chrome smoke: tap to sound excluding device output median 16.9 ms (worst 37.8 ms); needs a headed check on real audio hardware.
   - Pure DSP core in `src/audio/dsp/` (synth, limiter, modal tuning, FFT), thin worklet in `src/audio/worklet.ts`, main-thread controller `src/audio/drumAudio.ts`.
-  - Strike filter is a raised-cosine contact in time (duration contactMs); default f0 maps lambda_1 * area so the disk is A2 (Faber-Krahn).
+  - Strike filter is a raised-cosine contact in time (duration contactMs); pitch is one global constant, f_n = PITCH_C sqrt(lambda_n), so size counts; a disk of radius R_REF = 1 world unit plays A2. pitchScale clamps f_1 to [55, 440] Hz.
   - Click test threshold is Bernstein's bound 2 pi f_max P / fs, with a hard-cut negative control. Strikes arriving in one 128-frame quantum start together and add coherently (worst case for the limiter).
   - `npm run smoke:audio` clicks audio.html in headless Chrome. Keep page redraws cheap: a busy main thread delayed taps by ~500 ms.
 - [ ] M3 Visuals

@@ -1,5 +1,4 @@
 export interface SynthParams {
-  f0: number; // Hz, frequency of mode 1
   dampA: number; // 1/s, sigma_n = dampA + dampB * omega_n^2
   dampB: number; // s
   contactMs: number; // duration of the raised-cosine contact force (soft mallet ~5 ms, hard stick ~0.3 ms)
@@ -9,7 +8,6 @@ export interface SynthParams {
 }
 
 export const DEFAULT_PARAMS: SynthParams = {
-  f0: 110,
   dampA: 3,
   dampB: 1.2e-6,
   contactMs: 1.5,
@@ -34,8 +32,30 @@ export function makeDrumData(lambdas: Float64Array, modes: Float64Array, nVertic
   return { lambdas: Float64Array.from(lambdas), rows, nModes, nVertices };
 }
 
-export function modeFrequencies(lambdas: Float64Array, f0: number): Float64Array {
-  return Float64Array.from(lambdas, (l) => f0 * Math.sqrt(l / lambdas[0]));
+// Pitch is one global constant: f_n = PITCH_C sqrt(lambda_n), lambda_n in world units^-2. Size counts:
+// scaling a shape by k divides every lambda_n by k^2 and so every f_n by k. PITCH_C puts the fundamental of
+// a disk of radius R_REF on A2, f_1 = PITCH_C j01 / R_REF = 110 Hz.
+export const J01 = 2.404825557695773;
+export const R_REF = 1;
+export const PITCH_C = (110 * R_REF) / J01;
+export const F1_MIN = 55;
+export const F1_MAX = 440;
+
+export function modeFrequency(lambda: number): number {
+  return PITCH_C * Math.sqrt(lambda);
+}
+
+export function modeFrequencies(lambdas: Float64Array): Float64Array {
+  return Float64Array.from(lambdas, modeFrequency);
+}
+
+// Factor k to scale a shape by so that its fundamental lies in [F1_MIN, F1_MAX]; 1 if it already does.
+// The shape scaled by k has lambda_1 / k^2, so its fundamental is f_1 / k.
+export function pitchScale(lambda1: number): number {
+  const f1 = modeFrequency(lambda1);
+  if (f1 > F1_MAX) return f1 / F1_MAX;
+  if (f1 < F1_MIN) return f1 / F1_MIN;
+  return 1;
 }
 
 export function modeDamping(freqs: Float64Array, a: number, b: number): Float64Array {
@@ -50,15 +70,6 @@ export function contactWeight(omega: number, tau: number): number {
   const d = Math.PI - x;
   if (Math.abs(d) < 1e-6) return 0.5 + (0.75 * d) / Math.PI; // first-order expansion about x = pi
   return Math.abs((Math.PI * Math.PI * Math.sin(x)) / (x * (Math.PI * Math.PI - x * x)));
-}
-
-// lambda_1 * area is scale-free and, by Faber-Krahn, smallest for the disk (pi j01^2). The disk maps to
-// A2 = 110 Hz and other shapes higher: f = 110 sqrt(lambda_1 A / (pi j01^2)), clamped to [110, 220] Hz
-// and rounded to the nearest equal-tempered semitone.
-export function defaultF0(lambda1: number, area: number): number {
-  const J01 = 2.404825557695773;
-  const f = Math.min(220, Math.max(110, 110 * Math.sqrt((lambda1 * area) / (Math.PI * J01 * J01))));
-  return 440 * 2 ** (Math.round(12 * Math.log2(f / 440)) / 12);
 }
 
 // Level normalization: the loudest vertex gets sqrt(sum_n phi_n^2) = 1. Modes start in sine phase at

@@ -4,7 +4,7 @@
 Solve the Dirichlet eigenproblem -Δu = λu on the drawn domain with linear finite elements on a triangle mesh, giving the generalized eigenproblem Kx = λMx. A square FD grid staircases diagonal boundaries, so the GWW isospectral pair (built from right isosceles triangles) would not come out isospectral and the headline demo would fail. The same mesh drives the solver, the shader displacement and the audio, since eigenvectors live on mesh vertices.
 
 ## Physics and math reference
-- Mode frequencies: f_n = f0 * sqrt(λ_n / λ_1), f0 user-adjustable.
+- Mode frequencies: f_n = c * sqrt(λ_n), one global constant c, so a bigger drum plays lower. c puts a disk of radius R_ref = 1 world unit on A2 (110 Hz); drawn sizes are clamped so f_1 stays in 55 to 440 Hz.
 - Strike response: amplitude of mode n ∝ φ_n(strike point) times a strike-width filter.
 - Damping rises with frequency (for example σ_n = a + b·ω_n²).
 - Weyl's law: N(λ) ≈ Aλ/(4π) - L√λ/(4π). Lets you estimate area A and perimeter L from a spectrum.

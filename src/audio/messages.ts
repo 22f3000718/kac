@@ -8,18 +8,11 @@ export interface DrumMessage {
   rows: Float32Array;
   nModes: number;
   nVertices: number;
-  f0: number;
 }
 
 export interface ParamsMessage {
   type: 'params';
-  params: Partial<Omit<SynthParams, 'f0'>>;
-}
-
-export interface TuneMessage {
-  type: 'tune';
-  id: string;
-  f0: number;
+  params: Partial<SynthParams>;
 }
 
 // A point given as barycentric weights over one triangle's vertices, plus a velocity in [0, 1].
@@ -32,7 +25,7 @@ export interface StrikeMessage {
   velocity: number;
 }
 
-export type ToWorklet = DrumMessage | ParamsMessage | TuneMessage | StrikeMessage;
+export type ToWorklet = DrumMessage | ParamsMessage | StrikeMessage;
 
 export interface StartedMessage {
   type: 'started';

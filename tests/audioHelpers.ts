@@ -70,3 +70,13 @@ export function cents(f: number, ref: number): number {
 export function dbfs(x: number): number {
   return 20 * Math.log10(x);
 }
+
+// Exact modal sum sum_n a_n exp(-sigma_n t) sin(omega_n t), evaluated directly (no recurrence).
+export function exactModalSum(amps: ArrayLike<number>, freqs: ArrayLike<number>, sigma: ArrayLike<number>, fs: number, length: number): Float64Array {
+  const out = new Float64Array(length);
+  for (let k = 0; k < amps.length; k++) {
+    if (amps[k] === 0) continue;
+    for (let i = 0; i < length; i++) out[i] += amps[k] * Math.exp((-sigma[k] * i) / fs) * Math.sin((2 * Math.PI * freqs[k] * i) / fs);
+  }
+  return out;
+}

@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest';
-import { contactWeight, defaultF0, modeDamping, modeFrequencies } from '../src/audio/dsp/modal';
+import { contactWeight, F1_MAX, F1_MIN, modeDamping, modeFrequencies, modeFrequency, PITCH_C, pitchScale, R_REF } from '../src/audio/dsp/modal';
 import { BESSEL_ZEROS } from './helpers';
 
 // |integral_0^tau (1 - cos(2 pi t / tau)) / 2 * exp(-i omega t) dt| / (tau / 2), by composite Simpson.
@@ -42,11 +42,16 @@ describe('strike filter: raised-cosine contact of duration tau', () => {
 });
 
 describe('mode tuning', () => {
-  it('f_n = f0 sqrt(lambda_n / lambda_1)', () => {
-    const f = modeFrequencies(Float64Array.from([2, 5, 8, 18]), 110);
-    expect(f[0]).toBe(110);
-    expect(f[1]).toBeCloseTo(110 * Math.sqrt(2.5), 12);
-    expect(f[3]).toBeCloseTo(330, 12);
+  it('f_n = PITCH_C sqrt(lambda_n), one constant for every drum; a disk of radius R_REF plays A2', () => {
+    const f = modeFrequencies(Float64Array.from([2, 5, 8, 18]));
+    expect(f[1] / f[0]).toBeCloseTo(Math.sqrt(2.5), 12);
+    expect(f[3] / f[0]).toBeCloseTo(3, 12);
+    expect(f[0]).toBeCloseTo(PITCH_C * Math.sqrt(2), 12);
+    const j = BESSEL_ZEROS.j01;
+    expect(R_REF).toBe(1);
+    expect(modeFrequency((j * j) / (R_REF * R_REF))).toBeCloseTo(110, 10);
+    // Unit square: f_1 = PITCH_C pi sqrt(2), about 203.2 Hz.
+    expect(modeFrequency(2 * Math.PI ** 2)).toBeCloseTo((110 * Math.PI * Math.SQRT2) / j, 10);
   });
 
   it('sigma_n = a + b omega_n^2', () => {
@@ -55,19 +60,16 @@ describe('mode tuning', () => {
     expect(s[1]).toBeCloseTo(3 + 1e-6 * (2 * Math.PI * 1000) ** 2, 12);
   });
 
-  it('default f0: the disk is A2 = 110 Hz and other shapes are higher (Faber-Krahn); scale-free; on a semitone', () => {
-    const j = BESSEL_ZEROS.j01;
-    expect(defaultF0(j * j, Math.PI)).toBeCloseTo(110, 9);
-    expect(defaultF0((j * j) / 9, 9 * Math.PI)).toBeCloseTo(110, 9);
-    const square = defaultF0(2 * Math.PI ** 2, 1);
-    expect(square).toBeGreaterThan(110);
-    expect(defaultF0(2 * Math.PI ** 2 / 4, 4)).toBeCloseTo(square, 9);
-    for (const la of [18.2, 19.7, 25, 35.6, 60, 500]) {
-      const f = defaultF0(la, 1);
-      expect(f).toBeGreaterThanOrEqual(110 - 1e-9);
-      expect(f).toBeLessThanOrEqual(220 + 1e-9);
-      const semis = 12 * Math.log2(f / 440);
-      expect(Math.abs(semis - Math.round(semis))).toBeLessThan(1e-9);
+  it('pitchScale brings the fundamental into [55, 440] Hz and leaves in-range shapes alone', () => {
+    const lambdaFor = (f1: number) => (f1 / PITCH_C) ** 2;
+    for (const f1 of [55, 110, 203.2, 440]) expect(pitchScale(lambdaFor(f1))).toBe(1);
+    expect(pitchScale(lambdaFor(880))).toBeCloseTo(2, 12);
+    expect(pitchScale(lambdaFor(27.5))).toBeCloseTo(0.5, 12);
+    for (const f1 of [5, 30, 54.9, 440.1, 1000, 1e4]) {
+      const k = pitchScale(lambdaFor(f1));
+      const scaled = modeFrequency(lambdaFor(f1) / (k * k));
+      expect(scaled).toBeGreaterThanOrEqual(F1_MIN - 1e-9);
+      expect(scaled).toBeLessThanOrEqual(F1_MAX + 1e-9);
     }
   });
 });

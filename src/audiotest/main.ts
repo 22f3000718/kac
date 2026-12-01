@@ -1,8 +1,8 @@
 import { DrumAudio, type StrikeTiming } from '../audio/drumAudio';
-import { defaultF0, makeDrumData } from '../audio/dsp/modal';
+import { makeDrumData, modeFrequency } from '../audio/dsp/modal';
 import { locate } from '../geom/locate';
 import { SpectralWorker } from '../spectral/client';
-import { meshArea, type Mesh } from '../spectral/mesh';
+import type { Mesh } from '../spectral/mesh';
 import { diskMesh } from '../spectral/meshgen/disk';
 import { rectangleMesh } from '../spectral/meshgen/rectangle';
 
@@ -152,12 +152,12 @@ async function main(): Promise<void> {
   ] as const) {
     const canvas = document.getElementById(id) as HTMLCanvasElement;
     const spec = await solver.solve(mesh, { nev: 40 });
-    const f0 = defaultF0(spec.values[0], meshArea(mesh));
-    audio.loadDrum(id, makeDrumData(spec.values, spec.modes, spec.nVertices), f0);
+    const f1 = modeFrequency(spec.values[0]);
+    audio.loadDrum(id, makeDrumData(spec.values, spec.modes, spec.nVertices));
     const pad: Pad = { id, mesh, canvas, ripples: [], background: null, dirty: true, ...setupCanvas(canvas, mesh) };
     pads.push(pad);
     const ratios = Array.from(spec.values.slice(1, 6), (l) => Math.sqrt(l / spec.values[0]).toFixed(3)).join(', ');
-    document.getElementById(`${id}-cap`)!.textContent = `${id}: ${spec.nVertices} vertices, f0 ${f0.toFixed(2)} Hz (${noteName(f0)}), f_n/f0 = ${ratios}, ...`;
+    document.getElementById(`${id}-cap`)!.textContent = `${id}: ${spec.nVertices} vertices, f1 ${f1.toFixed(2)} Hz (${noteName(f1)}), f_n/f1 = ${ratios}, ...`;
     canvas.addEventListener('pointerdown', (ev) => {
       const r = canvas.getBoundingClientRect();
       const [x, y] = pad.toMesh(ev.clientX - r.left, ev.clientY - r.top);

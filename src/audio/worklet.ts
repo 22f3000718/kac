@@ -19,13 +19,10 @@ class DrumProcessor extends AudioWorkletProcessor {
     super();
     this.port.onmessage = (ev: MessageEvent<ToWorklet>) => {
       const m = ev.data;
-      if (m.type === 'drum') this.synth.loadDrum(m.id, { lambdas: m.lambdas, rows: m.rows, nModes: m.nModes, nVertices: m.nVertices }, m.f0);
+      if (m.type === 'drum') this.synth.loadDrum(m.id, { lambdas: m.lambdas, rows: m.rows, nModes: m.nModes, nVertices: m.nVertices });
       else if (m.type === 'params') {
         this.synth.setParams(m.params);
         this.bus.gain = this.synth.params.masterGain;
-      } else if (m.type === 'tune') {
-        this.synth.selectDrum(m.id);
-        this.synth.setParams({ f0: m.f0 });
       } else this.queue.push(m);
     };
   }

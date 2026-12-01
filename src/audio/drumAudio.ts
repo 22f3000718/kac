@@ -50,18 +50,14 @@ export class DrumAudio {
     return p;
   }
 
-  loadDrum(id: string, drum: DrumData, f0: number): void {
+  loadDrum(id: string, drum: DrumData): void {
     const rows = drum.rows.slice();
     const lambdas = drum.lambdas.slice();
-    this.send({ type: 'drum', id, lambdas, rows, nModes: drum.nModes, nVertices: drum.nVertices, f0 }, [rows.buffer, lambdas.buffer]);
+    this.send({ type: 'drum', id, lambdas, rows, nModes: drum.nModes, nVertices: drum.nVertices }, [rows.buffer, lambdas.buffer]);
   }
 
-  setParams(params: Partial<Omit<SynthParams, 'f0'>>): void {
+  setParams(params: Partial<SynthParams>): void {
     this.send({ type: 'params', params });
-  }
-
-  tune(id: string, f0: number): void {
-    this.send({ type: 'tune', id, f0 });
   }
 
   // eventTime: the triggering event's timeStamp (performance.now() time base).

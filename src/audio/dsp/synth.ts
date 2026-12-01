@@ -2,7 +2,6 @@ import { contactWeight, DEFAULT_PARAMS, drumGain, modeDamping, modeFrequencies, 
 
 interface DrumState {
   data: DrumData;
-  f0: number;
   gain: number;
   weights: Float64Array; // contact filter per mode
   cr: Float64Array; // per-sample multiplier c_n = exp((-sigma_n + i omega_n) / fs)
@@ -41,17 +40,15 @@ export class ModalSynth {
     this.params = { ...DEFAULT_PARAMS, ...params };
   }
 
-  // p.f0, if given, retunes the selected drum; every other parameter applies to all drums.
   setParams(p: Partial<SynthParams>): void {
     this.params = { ...this.params, ...p };
-    if (p.f0 !== undefined && this.drum) this.drum.f0 = p.f0;
     for (const d of this.drums.values()) this.tune(d);
   }
 
   // Each drum is prepared once; strikes then select it by id. Voices already ringing keep their own drum.
-  loadDrum(id: string, data: DrumData, f0 = this.params.f0): void {
+  loadDrum(id: string, data: DrumData): void {
     const n = data.nModes;
-    const d: DrumState = { data, f0, gain: drumGain(data), weights: new Float64Array(n), cr: new Float64Array(n), ci: new Float64Array(n) };
+    const d: DrumState = { data, gain: drumGain(data), weights: new Float64Array(n), cr: new Float64Array(n), ci: new Float64Array(n) };
     this.tune(d);
     this.drums.set(id, d);
     if (!this.drum) this.drum = d;
@@ -63,8 +60,8 @@ export class ModalSynth {
     this.drum = d;
   }
 
-  setDrum(data: DrumData, f0?: number): void {
-    this.loadDrum('default', data, f0);
+  setDrum(data: DrumData): void {
+    this.loadDrum('default', data);
     this.selectDrum('default');
   }
 
@@ -80,7 +77,7 @@ export class ModalSynth {
 
   private tune(d: DrumState): void {
     const { dampA, dampB, contactMs } = this.params;
-    const freqs = modeFrequencies(d.data.lambdas, d.f0);
+    const freqs = modeFrequencies(d.data.lambdas);
     const sigma = modeDamping(freqs, dampA, dampB);
     const nyq = Math.min(20000, 0.45 * this.sampleRate);
     for (let n = 0; n < d.data.nModes; n++) {

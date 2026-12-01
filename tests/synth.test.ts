@@ -4,15 +4,15 @@ import { makeDrumData, modeDamping, modeFrequencies, type DrumData } from '../sr
 import { ModalSynth } from '../src/audio/dsp/synth';
 import { locate } from '../src/geom/locate';
 import type { Mesh } from '../src/spectral/mesh';
+import { gwwMesh } from '../src/spectral/meshgen/gww';
 import { rectangleMesh } from '../src/spectral/meshgen/rectangle';
 import { mulberry32 } from '../src/spectral/rng';
 import { solveDrum, type DrumSpectrum } from '../src/spectral/solve';
-import { blackmanHarris, cents, dbfs, dtftMag, spectralPeaks } from './audioHelpers';
+import { blackmanHarris, cents, dbfs, dtftMag, exactModalSum, spectralPeaks } from './audioHelpers';
 
 const FS = 48000;
 const A = 1.25;
 const B = 1;
-const F0 = 150;
 
 let mesh: Mesh;
 let spec: DrumSpectrum;
@@ -69,12 +69,12 @@ function audibleModes(amps: Float64Array, freqs: Float64Array, count: number): n
 }
 
 describe('M2 modal synthesis on rendered buffers', () => {
-  it('FFT peaks sit at f_n = f0 sqrt(lambda_n / lambda_1) within 1 cent for the first 15 audible modes', () => {
-    const synth = new ModalSynth(FS, { f0: F0 });
+  it('FFT peaks sit at f_n = PITCH_C sqrt(lambda_n) within 1 cent for the first 15 audible modes', () => {
+    const synth = new ModalSynth(FS);
     synth.setDrum(drum);
     const hit = hitAt(0.37 * A, 0.29 * B);
     const amps = synth.strike(hit.vertices, hit.weights, hit.velocity).amplitudes;
-    const freqs = modeFrequencies(drum.lambdas, F0);
+    const freqs = modeFrequencies(drum.lambdas);
     const seconds = 4;
     const out = new Float64Array(seconds * FS);
     synth.render(out);
@@ -89,10 +89,28 @@ describe('M2 modal synthesis on rendered buffers', () => {
       rows.push(`mode ${String(k + 1).padStart(2)}  predicted ${freqs[k].toFixed(4).padStart(10)} Hz  peak ${best.f.toFixed(4).padStart(10)} Hz  ${c >= 0 ? '+' : ''}${c.toFixed(4)} cents  level ${best.db.toFixed(1)} dB`);
       expect(Math.abs(c)).toBeLessThan(1);
     }
-    // Every detected peak must belong to some synthesized mode: no spurious lines.
-    const spurious = peaks.filter((p) => !Array.from(freqs).some((f) => Math.abs(cents(p.f, f)) < 3));
-    console.log(`strike at (${(0.37 * A).toFixed(3)}, ${(0.29 * B).toFixed(3)}), f0 = ${F0} Hz, 4 s, BH4 window, 2^20-point FFT\n${rows.join('\n')}\ndetected peaks (within 70 dB of max, 20-3000 Hz): ${peaks.length}, spurious: ${spurious.length}`);
+    // No spurious lines: every peak of the output must also be a peak of the exact modal sum
+    // sum_n a_n exp(-sigma_n t) sin(omega_n t). The exact sum itself has a few local maxima between modes, where the
+    // skirts of strongly damped neighbouring lines interfere; those are a property of the signal, not the synth.
+    const exact = exactModalSum(amps, freqs, modeDamping(freqs, synth.params.dampA, synth.params.dampB), FS, out.length);
+    const exactPeaks = spectralPeaks(exact, exact.length, 1 << 20, FS, 20, 3000, 70);
+    const spurious = peaks.filter((p) => !exactPeaks.some((q) => Math.abs(q.f - p.f) < 0.01 && Math.abs(q.db - p.db) < 0.1));
+    const between = exactPeaks.filter((p) => !Array.from(freqs).some((f) => Math.abs(cents(p.f, f)) < 3));
+    let diff = 0;
+    let top = 0;
+    for (let i = 0; i < out.length; i++) {
+      diff = Math.max(diff, Math.abs(out[i] - exact[i]));
+      top = Math.max(top, Math.abs(exact[i]));
+    }
+    console.log(
+      `strike at (${(0.37 * A).toFixed(3)}, ${(0.29 * B).toFixed(3)}), f1 = ${freqs[0].toFixed(3)} Hz, 4 s, BH4 window, 2^20-point FFT\n${rows.join('\n')}\n` +
+        `detected peaks (within 70 dB of max, 20-3000 Hz): ${peaks.length}, not in the exact modal sum: ${spurious.length}\n` +
+        `exact modal sum: ${exactPeaks.length} peaks, ${between.length} of them between modes (skirt interference): ${between.map((p) => `${p.f.toFixed(1)} Hz ${p.db.toFixed(1)} dB`).join(', ')}\n` +
+        `max |output - exact modal sum| = ${diff.toExponential(2)} (peak ${top.toFixed(3)})`,
+    );
     expect(spurious.length).toBe(0);
+    expect(peaks.length).toBe(exactPeaks.length);
+    expect(diff / top).toBeLessThan(1e-9);
   });
 
   it('a strike on the nodal line of mode (2,1) puts it at least 40 dB below a strike at its antinode', () => {
@@ -119,10 +137,10 @@ describe('M2 modal synthesis on rendered buffers', () => {
       }
     }
     const level = (h: Hit) => {
-      const synth = new ModalSynth(FS, { f0: F0 });
+      const synth = new ModalSynth(FS);
       synth.setDrum(drum);
       const { out } = render(synth, null, [h], 2);
-      const freqs = modeFrequencies(drum.lambdas, F0);
+      const freqs = modeFrequencies(drum.lambdas);
       const w = blackmanHarris(out.length);
       return { kth: dtftMag(out, 0, w, freqs[k], FS), first: dtftMag(out, 0, w, freqs[0], FS) };
     };
@@ -131,7 +149,7 @@ describe('M2 modal synthesis on rendered buffers', () => {
     const atLine = level(hitAt(A / 2, 0.37 * B));
     const rel = dbfs(atNode.kth / atAnti.kth);
     console.log(
-      `mode 2 (2,1), f = ${modeFrequencies(drum.lambdas, F0)[k].toFixed(3)} Hz\n` +
+      `mode 2 (2,1), f = ${modeFrequencies(drum.lambdas)[k].toFixed(3)} Hz\n` +
         `discrete nodal point x = ${best.x.toFixed(6)} (analytic line x = ${(A / 2).toFixed(6)})\n` +
         `mode 2 level, nodal strike vs antinode strike: ${rel.toFixed(1)} dB\n` +
         `mode 2 level, strike on the analytic line x = a/2: ${dbfs(atLine.kth / atAnti.kth).toFixed(1)} dB\n` +
@@ -141,27 +159,48 @@ describe('M2 modal synthesis on rendered buffers', () => {
   });
 
   it('measured decay rate of each mode matches sigma_n = a + b omega_n^2 within 2%', () => {
-    const synth = new ModalSynth(FS, { f0: F0 });
+    const synth = new ModalSynth(FS);
     synth.setDrum(drum);
     const hit = hitAt(0.37 * A, 0.29 * B);
     const amps = synth.strike(hit.vertices, hit.weights, hit.velocity).amplitudes;
-    const out = new Float64Array(Math.round(2.25 * FS));
-    synth.render(out);
-    const freqs = modeFrequencies(drum.lambdas, F0);
+    const struck = new Float64Array(Math.round(2.25 * FS));
+    synth.render(struck);
+    const freqs = modeFrequencies(drum.lambdas);
     const sigma = modeDamping(freqs, synth.params.dampA, synth.params.dampB);
-    // Same window at two start times: for one decaying mode |X2| / |X1| = exp(-sigma * dt) exactly.
+    const N = drum.nModes;
+    // Same window at two start times: for one decaying mode |X2| / |X1| = exp(-sigma * dt) exactly. With several
+    // modes, the skirt of a strongly damped neighbour leaks in, so each mode is measured alone: a probe drum with the
+    // same lambdas and rows = identity, where striking vertex k excites mode k only, through the same synth code path.
+    const probe: DrumData = { lambdas: drum.lambdas, rows: new Float32Array(N * N), nModes: N, nVertices: N };
+    for (let k = 0; k < N; k++) probe.rows[k * N + k] = 1;
     const dt = 0.25;
     const w = blackmanHarris(2 * FS);
+    const measure = (x: Float64Array, k: number) => Math.log(dtftMag(x, 0, w, freqs[k], FS) / dtftMag(x, Math.round(dt * FS), w, freqs[k], FS)) / dt;
+    const exact = exactModalSum(amps, freqs, sigma, FS, struck.length);
     const rows: string[] = [];
     for (const k of audibleModes(amps, freqs, 15)) {
-      const x1 = dtftMag(out, 0, w, freqs[k], FS);
-      const x2 = dtftMag(out, Math.round(dt * FS), w, freqs[k], FS);
-      const est = Math.log(x1 / x2) / dt;
-      const err = est / sigma[k] - 1;
-      rows.push(`mode ${String(k + 1).padStart(2)}  f ${freqs[k].toFixed(2).padStart(8)} Hz  sigma ${sigma[k].toFixed(4).padStart(8)}/s  measured ${est.toFixed(4).padStart(8)}/s  err ${(100 * err).toFixed(4)}%  T60 ${(Math.log(1000) / sigma[k]).toFixed(3)} s`);
+      const solo = new ModalSynth(FS);
+      solo.setDrum(probe);
+      solo.strike([k, k, k], [1, 0, 0], 1);
+      const out = new Float64Array(struck.length);
+      solo.render(out);
+      const err = measure(out, k) / sigma[k] - 1;
+      const bias = measure(exact, k) / sigma[k] - 1;
+      rows.push(
+        `mode ${String(k + 1).padStart(2)}  f ${freqs[k].toFixed(2).padStart(8)} Hz  sigma ${sigma[k].toFixed(4).padStart(8)}/s  measured alone ${measure(out, k).toFixed(4).padStart(8)}/s  err ${(100 * err).toFixed(5)}%  ` +
+          `T60 ${(Math.log(1000) / sigma[k]).toFixed(3)} s  | same estimator on the exact full strike: ${(100 * bias).toFixed(3)}%`,
+      );
       expect(Math.abs(err)).toBeLessThan(0.02);
     }
-    console.log(`decay, a = ${synth.params.dampA}/s, b = ${synth.params.dampB} s\n${rows.join('\n')}`);
+    // The full strike decays exactly as the modal sum: the output equals sum_n a_n exp(-sigma_n t) sin(omega_n t).
+    let diff = 0;
+    let top = 0;
+    for (let i = 0; i < struck.length; i++) {
+      diff = Math.max(diff, Math.abs(struck[i] - exact[i]));
+      top = Math.max(top, Math.abs(exact[i]));
+    }
+    console.log(`decay, a = ${synth.params.dampA}/s, b = ${synth.params.dampB} s\n${rows.join('\n')}\nfull strike, 2.25 s: max |output - exact modal sum| / peak = ${(diff / top).toExponential(2)}`);
+    expect(diff / top).toBeLessThan(1e-9);
   });
 
   it('20 strikes within 1 s: no sample above -0.3 dBFS and no clicks while voices are stolen', () => {
@@ -177,8 +216,10 @@ describe('M2 modal synthesis on rendered buffers', () => {
       if (i === 11 || i === 12) time = hits[10].t + 0.001 * (i - 10); // three strikes within 2 ms
       hits.push({ t: time, vertices: [t[3 * tri], t[3 * tri + 1], t[3 * tri + 2]], weights: w, velocity: 0.7 + 0.3 * rnd() });
     }
-    // Worst case: 20 full-velocity strikes on the loudest vertex. The worklet starts every strike that arrives
-    // within one 128-frame quantum on the same sample, so two bursts of three land exactly together and add coherently.
+    // Worst case: 20 full-velocity strikes on the loudest vertex with the hardest stick the UI allows (0.25 ms
+    // contact, so the strike filter passes every mode almost unattenuated). The worklet starts every strike that
+    // arrives within one 128-frame quantum on the same sample, so two bursts of three land together and add coherently.
+    const HARDEST = 0.25;
     let hot = 0;
     let hotLevel = 0;
     for (let v = 0; v < drum.nVertices; v++) {
@@ -193,38 +234,42 @@ describe('M2 modal synthesis on rendered buffers', () => {
       velocity: 1,
     }));
 
-    const fMax = modeFrequencies(drum.lambdas, F0)[drum.nModes - 1];
-    const run = (seq: Hit[], maxVoices: number, fadeMs?: number) => {
-      const opts = { f0: F0, maxVoices, ...(fadeMs === undefined ? {} : { fadeMs }) };
+    const fMax = modeFrequencies(drum.lambdas)[drum.nModes - 1];
+    const run = (seq: Hit[], maxVoices: number, fadeMs?: number, contactMs?: number) => {
+      const opts = { maxVoices, ...(fadeMs === undefined ? {} : { fadeMs }), ...(contactMs === undefined ? {} : { contactMs }) };
       const synth = new ModalSynth(FS, opts);
       synth.setDrum(drum);
       const raw = render(synth, null, seq, 2);
       const synth2 = new ModalSynth(FS, opts);
       synth2.setDrum(drum);
-      const { out, steals } = render(synth2, new MasterBus(FS), seq, 2);
+      const { out } = render(synth2, new MasterBus(FS), seq, 2);
+      const x = raw.out.map((v) => v * synth.params.masterGain); // the linear mix entering the bus
       let peak = 0;
       let rawPeak = 0;
       for (let i = 0; i < out.length; i++) {
         peak = Math.max(peak, Math.abs(out[i]));
-        rawPeak = Math.max(rawPeak, Math.abs(raw.out[i] * synth.params.masterGain));
+        rawPeak = Math.max(rawPeak, Math.abs(x[i]));
       }
       // Bernstein: a signal band-limited to fMax with peak P has |y[i+1] - y[i]| <= 2 pi fMax P / fs.
-      // A larger jump needs content above every mode, i.e. a discontinuity: a click.
-      const bound = (2 * Math.PI * fMax * peak) / FS;
+      // A larger jump needs content above every mode, i.e. a discontinuity: a click. Steals act on the linear mix,
+      // so the check runs there; the limiter is nonlinear and under overload adds content above fMax by design.
+      const bound = (2 * Math.PI * fMax * rawPeak) / FS;
       const fadeLen = Math.round(((fadeMs ?? synth.params.fadeMs) / 1000) * FS);
       let stealJump = 0;
-      for (const s of steals) for (let i = Math.max(0, s - 1); i < Math.min(out.length - 1, s + fadeLen + 2); i++) stealJump = Math.max(stealJump, Math.abs(out[i + 1] - out[i]));
+      for (const s of raw.steals) for (let i = Math.max(0, s - 1); i < Math.min(x.length - 1, s + fadeLen + 2); i++) stealJump = Math.max(stealJump, Math.abs(x[i + 1] - x[i]));
       let anyJump = 0;
-      for (let i = 0; i + 1 < out.length; i++) anyJump = Math.max(anyJump, Math.abs(out[i + 1] - out[i]));
-      return { peak, rawPeak, bound, stealJump, anyJump, steals: steals.length };
+      for (let i = 0; i + 1 < x.length; i++) anyJump = Math.max(anyJump, Math.abs(x[i + 1] - x[i]));
+      let outJump = 0;
+      for (let i = 0; i + 1 < out.length; i++) outJump = Math.max(outJump, Math.abs(out[i + 1] - out[i]));
+      return { peak, rawPeak, bound, stealJump, anyJump, outJump, outBound: (2 * Math.PI * fMax * peak) / FS, steals: raw.steals.length };
     };
     const ceiling = 10 ** (-0.3 / 20);
     const cases = [
       { name: 'random, cap 16 (default)', r: run(hits, 16) },
       { name: 'random, cap 4', r: run(hits, 4) },
       { name: 'random, cap 64 (no steals)', r: run(hits, 64) },
-      { name: 'hammer, cap 16 (default)', r: run(hammer, 16) },
-      { name: 'hammer, cap 4', r: run(hammer, 4) },
+      { name: 'hammer, cap 16, hardest stick', r: run(hammer, 16, undefined, HARDEST) },
+      { name: 'hammer, cap 4, hardest stick', r: run(hammer, 4, undefined, HARDEST) },
       { name: 'CONTROL random, cap 4, hard cut', r: run(hits, 4, 0) },
     ];
     console.log(
@@ -233,7 +278,7 @@ describe('M2 modal synthesis on rendered buffers', () => {
           .map(
             ({ name, r }) =>
               `${name.padEnd(32)} steals ${String(r.steals).padStart(2)}  without limiter ${dbfs(r.rawPeak).toFixed(2).padStart(6)} dBFS  output ${dbfs(r.peak).toFixed(2).padStart(6)} dBFS  ` +
-              `max jump: steal windows ${r.stealJump.toFixed(5)}, anywhere ${r.anyJump.toFixed(5)}, Bernstein bound ${r.bound.toFixed(5)}`,
+              `mix into bus, max jump: steal windows ${r.stealJump.toFixed(5)}, anywhere ${r.anyJump.toFixed(5)}, Bernstein bound ${r.bound.toFixed(5)}  |  after limiter: max jump ${r.outJump.toFixed(5)}, bound at output peak ${r.outBound.toFixed(5)}`,
           )
           .join('\n'),
     );
@@ -249,21 +294,37 @@ describe('M2 modal synthesis on rendered buffers', () => {
     expect(cases[5].r.stealJump).toBeGreaterThan(cases[5].r.bound);
   });
 
-  it('two loaded drums keep their own f0 while both ring', () => {
-    const synth = new ModalSynth(FS);
-    synth.loadDrum('low', drum, 110);
-    synth.loadDrum('high', drum, 165);
-    const h = hitAt(0.37 * A, 0.29 * B);
-    synth.strike(h.vertices, h.weights, 1, 'low');
-    synth.strike(h.vertices, h.weights, 1, 'high');
-    const out = new Float64Array(2 * FS);
-    synth.render(out);
-    const peaks = spectralPeaks(out, out.length, 1 << 18, FS, 50, 400, 40);
-    for (const f of [110, 165]) expect(Math.min(...peaks.map((p) => Math.abs(cents(p.f, f))))).toBeLessThan(1);
+  it('scaling a shape by k divides every frequency by k (solver and synthesizer)', () => {
+    // FEM is exactly scale-covariant: K is invariant and M scales by k^2, so lambda_n(k) = lambda_n / k^2.
+    const base = gwwMesh('A', 12);
+    const one = solveDrum(base, { nev: 40 });
+    const f1 = modeFrequencies(one.values);
+    const rows: string[] = [];
+    for (const k of [0.6, 1.7]) {
+      const scaled = { vertices: base.vertices.map((x) => k * x), triangles: base.triangles };
+      const sk = solveDrum(scaled, { nev: 40 });
+      const fk = modeFrequencies(sk.values);
+      let worst = 0;
+      for (let n = 0; n < 40; n++) worst = Math.max(worst, Math.abs((fk[n] * k) / f1[n] - 1));
+      rows.push(`k = ${k}: f_1 ${f1[0].toFixed(4)} -> ${fk[0].toFixed(4)} Hz, worst |k f_n(k) / f_n - 1| over 40 modes ${worst.toExponential(2)}`);
+      expect(worst).toBeLessThan(1e-8);
+      // Both drums ring together in one synthesizer, each at its own pitch.
+      const s2 = new ModalSynth(FS);
+      s2.loadDrum('k1', makeDrumData(one.values, one.modes, one.nVertices));
+      s2.loadDrum('kk', makeDrumData(sk.values, sk.modes, sk.nVertices));
+      const v = base.triangles;
+      s2.strike([v[30], v[31], v[32]], [0.3, 0.3, 0.4], 1, 'k1');
+      s2.strike([v[30], v[31], v[32]], [0.3, 0.3, 0.4], 1, 'kk');
+      const out = new Float64Array(2 * FS);
+      s2.render(out);
+      const peaks = spectralPeaks(out, out.length, 1 << 18, FS, 30, 1000, 40);
+      for (const f of [f1[0], fk[0]]) expect(Math.min(...peaks.map((p) => Math.abs(cents(p.f, f))))).toBeLessThan(1);
+    }
+    console.log(`scale test on GWW drum A, ${one.nVertices} vertices\n${rows.join('\n')}`);
   });
 
   it('voices are capped and released once they decay below audibility', () => {
-    const synth = new ModalSynth(FS, { f0: F0, maxVoices: 5 });
+    const synth = new ModalSynth(FS, { maxVoices: 5 });
     synth.setDrum(drum);
     const hit = hitAt(0.3, 0.3);
     for (let i = 0; i < 12; i++) {
