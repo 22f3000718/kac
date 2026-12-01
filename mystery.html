@@ -1,0 +1,40 @@
+<!doctype html>
+<html lang="en">
+  <head>
+    <meta charset="UTF-8" />
+    <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+    <title>KAC M5 hear the shape</title>
+    <style>
+      :root { color-scheme: dark; }
+      [hidden] { display: none !important; }
+      html, body { height: 100%; }
+      body { font: 14px/1.5 ui-monospace, Consolas, monospace; background: #05070b; color: #d8dee9; margin: 0; display: flex; flex-direction: column; }
+      header { display: flex; gap: 1rem; align-items: center; flex-wrap: wrap; padding: 0.7rem 1.25rem; }
+      h1 { font-size: 1rem; font-weight: 600; margin: 0; }
+      .dim { color: #6b7385; }
+      .group { display: flex; gap: 0.35rem; align-items: center; }
+      button { font: inherit; background: #111621; color: #c9d3e3; border: 1px solid #222a3a; padding: 0.2rem 0.7rem; border-radius: 4px; cursor: pointer; }
+      button.on { background: #17324a; border-color: #2f6d9c; color: #e6f4ff; }
+      button:disabled { opacity: 0.4; cursor: default; }
+      #stage { position: relative; flex: 1; min-height: 0; }
+      #stage canvas { position: absolute; inset: 0; width: 100%; height: 100%; display: block; }
+      #gl { touch-action: none; }
+      #ink { pointer-events: none; }
+      footer { padding: 0.4rem 1.25rem; min-height: 1.5em; white-space: pre-wrap; }
+    </style>
+  </head>
+  <body>
+    <header>
+      <h1>Can you hear the shape of a drum?</h1>
+      <div class="group"><button id="m-mystery" class="on">mystery drum</button><button id="m-gww">two answers (GWW)</button></div>
+      <div class="group" id="mystery-ctl"><button id="new">new drum</button><button id="solve">solve</button><button id="reveal" disabled>reveal</button></div>
+      <div class="group" id="gww-ctl" hidden><button id="replay">replay</button></div>
+    </header>
+    <div id="stage">
+      <canvas id="gl"></canvas>
+      <canvas id="ink"></canvas>
+    </div>
+    <footer id="status" class="dim">starting...</footer>
+    <script type="module" src="/src/mystery/main.ts"></script>
+  </body>
+</html>

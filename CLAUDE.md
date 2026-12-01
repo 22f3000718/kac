@@ -66,6 +66,21 @@ Full plan, milestones and acceptance tests: @docs/PLAN.md
     - The fine drum takes over the coarse drum's id after its signs are aligned (alignSigns); ringing voices keep their own data, a bit-exact test.
     - The drawing worker uses Lanczos tol 1e-8: the change is below float32 storage precision.
   - Lanczos convergence checks now start at 3 nev, since earlier dense checks cannot succeed.
-- [ ] M5 Inverse problem
+- [x] M5 Inverse problem (2026-12-02). 79 default tests pass; npm run test:slow runs the statistical suites (about 6 min). Numbers in docs/RESULTS.md.
+  - src/inverse:
+    - derivative.ts: exact discrete dlambda.
+    - smoothShape.ts: radial map X = rho r(theta) e^(i theta).
+    - polygonShape.ts: mean value coordinates.
+    - residuals.ts: power sums for clusters.
+    - search.ts: Levenberg-Marquardt with trust radius, mode and harmonic continuation, and defect correction for the coarse phase.
+    - shapeError.ts.
+  - API for M6: InverseSolver.start(options, inits, onProgress), returning a handle with done and cancel (src/inverse/client.ts). It runs in a worker.
+  - /mystery.html: sound-only pad, Solve with a morph, Reveal; GWW mode replays public/replays/gww.json, written by tests/slow/gww.test.ts.
+  - Results:
+    - Ellipses 49/50 under 2% shape error.
+    - Random targets 18/20 with 5 starts (2 matched spectra at 3-4%).
+    - GWW from jittered A lands on A and from jittered B on B, with residual 1e-11 on the structured meshes.
+    - Browser solve median 6.9 s.
+  - The smoke:mystery GWW step timed out once and did not reproduce in the two runs after it; the draw loop now records exceptions in window.__mystery.drawErrors.
 - [ ] M6 Claude layer (optional)
 - [ ] M7 Polish and deploy

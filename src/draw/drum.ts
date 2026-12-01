@@ -5,6 +5,7 @@ export type Level = 'coarse' | 'fine';
 
 // The drawn outline at live-play resolution: coarse (~700 vertices, playable at once) or fine (<= 3000 vertices).
 // Sharp corners were already cut by strokeToShape, so the mesh boundary is the outline itself.
-export function meshShape(shape: Pick<DrawnShape, 'polygon'>, level: Level, seed = 1): MeshResult {
-  return meshToTarget(shape.polygon, { ...(level === 'coarse' ? COARSE : FINE), seed, sharpCorners: 'clip' });
+// Exact polygons (the GWW drums) may keep sharp corners as one tip triangle instead ('ear').
+export function meshShape(shape: Pick<DrawnShape, 'polygon'>, level: Level, seed = 1, sharpCorners: 'clip' | 'ear' = 'clip'): MeshResult {
+  return meshToTarget(shape.polygon, { ...(level === 'coarse' ? COARSE : FINE), seed, sharpCorners });
 }

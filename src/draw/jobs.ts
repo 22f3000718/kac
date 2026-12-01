@@ -43,11 +43,11 @@ export class DrumJobs {
     return slot;
   }
 
-  run(level: Level, polygon: Float64Array, nev = 40, seed = 1): Promise<DrumJobResult> {
+  run(level: Level, polygon: Float64Array, nev = 40, seed = 1, sharpCorners: 'clip' | 'ear' = 'clip'): Promise<DrumJobResult> {
     const slot = this.slots[level];
     if (slot.pending) this.cancel(level);
     const s = this.slots[level];
-    const job: DrumJob = { id: this.nextId++, polygon: polygon.slice(), level, seed, nev };
+    const job: DrumJob = { id: this.nextId++, polygon: polygon.slice(), level, seed, nev, sharpCorners };
     return new Promise((resolve, reject) => {
       s.pending = { id: job.id, resolve, reject };
       s.worker.postMessage(job, [job.polygon.buffer]);

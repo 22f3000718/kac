@@ -9,11 +9,11 @@ declare const self: DedicatedWorkerGlobalScope;
 
 // Mesh the outline at one resolution, then solve it. One job at a time; cancelling a job terminates the worker.
 self.onmessage = (ev: MessageEvent<DrumJob>) => {
-  const { id, polygon, level, seed, nev } = ev.data;
+  const { id, polygon, level, seed, nev, sharpCorners } = ev.data;
   let msg: DrumJobResult;
   try {
     const t0 = performance.now();
-    const m = meshShape({ polygon }, level, seed);
+    const m = meshShape({ polygon }, level, seed, sharpCorners);
     const t1 = performance.now();
     if (!m.ok) {
       msg = { id, ok: false, reason: m.reason === 'thin' ? 'thin' : 'error', detail: m.detail };

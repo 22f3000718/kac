@@ -6,6 +6,7 @@ export interface DrumJob {
   level: Level;
   seed: number;
   nev: number;
+  sharpCorners?: 'clip' | 'ear';
 }
 
 export interface DrumJobDone {

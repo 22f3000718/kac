@@ -14,7 +14,9 @@
     "smoke:audio": "node scripts/audio-smoke.mjs",
     "check:visual": "node scripts/visual-check.mjs",
     "smoke:visual": "node scripts/visual-smoke.mjs",
-    "smoke:draw": "node scripts/draw-smoke.mjs"
+    "smoke:draw": "node scripts/draw-smoke.mjs",
+    "test:slow": "node scripts/vitest.mjs --slow run",
+    "smoke:mystery": "node scripts/mystery-smoke.mjs"
   },
   "devDependencies": {
     "@types/node": "^26.6.11",
