@@ -127,12 +127,13 @@ Decisions taken in M6:
   - Three starts: near-circles with 2%, 8% and 8% random harmonics.
   - Each search fits 20 modes, the ones the verdict judges. On the ten mystery drums 26 of 30 searches then fit, against 22 of 30 with 15 modes.
 - **Candidates.**
-  - Each candidate's spectrum is computed on the same fine mesh pipeline as the hidden drum's, and judged by the same threshold.
+  - Two independent fine meshes per drum. The hidden drum's target spectrum comes from its reference mesh (seed 7). Every scored shape (search results, candidates) is solved on a scoring mesh (seed 1) and judged by the same threshold. No candidate can then match the target exactly, not even the hidden drum itself. Over ten reference seeds the two GWW candidates stay within a factor 2 of each other, and which one scores lower varies (docs/RESULTS.md).
   - The decoy is a rectangle with drum A's area and perimeter, so the first two heat-trace terms cannot tell them apart.
   - Labels are "candidate 1", "candidate 2" after a random shuffle; only Reveal says which is the hidden drum.
 - **No network.**
   - The GWW replay is bundled (imported JSON), not fetched, and the modulepreload polyfill (which can call fetch) is off.
   - npm run check:network serves the production build and opens every page with fetch, XMLHttpRequest, WebSocket, EventSource and sendBeacon stubbed. Workers are attached and their request logs watched. Negative controls (a main-thread fetch, a worker fetch) must be caught.
+- **Held-out check.** Ten mystery drums with fresh seeds (games 1001 to 1010), never used for tuning, run once and recorded as they came out (tests/slow/heldout.test.ts, docs/RESULTS.md).
 - **Archive.** A first M6, with Claude called at runtime through a proxy, is kept on branch archive/m6-agent for reference. It was never run against the API.
 
 ### M7 Polish and deploy

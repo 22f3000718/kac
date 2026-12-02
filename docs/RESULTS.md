@@ -180,21 +180,57 @@ mesh):
 | Searches that found mystery drums 1-4 (12 runs, 10 good) | 1.6e-4 to 5.7e-4 | 0.3% to 1.5% between the good ones |
 | Near miss (drum 1, second start) | 2.2e-3 | 3.2% from the good fit |
 | Local minimum (drum 4, second start) | 1.3e-2 | 10.1% from the good fit |
-| GWW: candidate A against B's spectrum / candidate B | 1.1e-4 / 0 | 31.8% apart |
+| GWW: candidate A against B's spectrum / candidate B (same mesh as the target, before the reference-mesh fix) | 1.1e-4 / 0 | 31.8% apart |
 | GWW: polygon searches from jittered A / jittered B | 1.8e-4 / 6.0e-5 | 31.8% apart; 0.11% from A |
 | GWW: smooth near-circle search for B's spectrum | 2.6e-2 | |
 
 So a shape fits when residual_20 < 1e-3, and two shapes are distinct when they differ by more than 10% of their area
 after the best alignment.
 
-Verdicts (tests/investigator.test.ts, tests/slow/verdicts.test.ts):
+Verdicts (tests/investigator.test.ts, tests/slow/verdicts.test.ts). The target spectrum of a hidden drum comes from its
+reference mesh (fine level, seed 7); every shape is scored on a separate fine mesh (seed 1):
 
 | Case | Result |
 |---|---|
-| Mystery drums 1-10, three searches each, from the spectrum alone | "One drum fits" for all 10. 26 of 30 searches fit (residual_20 1.0e-4 to 7.9e-4); fitting outlines within 0.3% to 3.6% of each other; misses at 1.0e-3 to 2.8e-3. Searches 3.3 to 8.5 s each in Node. |
-| Same, with searches fitting 15 modes instead of 20 | Also 10/10, but only 22 of 30 searches fit, and three drums rested on a single fitting search; the investigator fits 20 |
-| GWW: B's spectrum, candidates A and B (neutral labels, both orders) | both fit (1.14e-4 and 0), 31.8% apart: "Several distinct drums fit" |
-| Decoy: A's spectrum, candidates A and a rectangle with A's area and perimeter (both orders) | A fits (0), the rectangle does not (0.142): "One drum fits" |
+| Mystery drums 1-10 (the tuning set), three searches each, from the spectrum alone | "One drum fits" for all 10. 26 of 30 searches fit (residual_20 1.0e-4 to 9.0e-4); fitting outlines within 0.2% to 3.6% of each other; misses at 1.0e-3 to 1.8e-3. Searches 3.4 to 8.1 s each in Node. |
+| Same, with searches fitting 15 modes instead of 20 (measured before the reference-mesh change) | Also 10/10, but only 22 of 30 searches fit, and three drums rested on a single fitting search; the investigator fits 20 |
+| GWW: B's spectrum, candidates A and B (neutral labels, both orders) | A 8.05e-5, B 1.04e-4: both fit, 31.8% apart: "Several distinct drums fit" |
+| Decoy: A's spectrum, candidates A and a rectangle with A's area and perimeter (both orders) | A fits (6.37e-5), the rectangle does not (0.142): "One drum fits" |
+
+No candidate tell. Until this change the target and the scores came from the same mesh, so the candidate that was the
+hidden drum scored exactly 0. The table gives residual_20 for ten reference-mesh seeds (seed 7 is the app's):
+
+| Reference seed | 2 | 3 | 4 | 5 | 6 | 7 | 8 | 9 | 10 | 11 |
+|---|---|---|---|---|---|---|---|---|---|---|
+| GWW: A | 1.67e-4 | 8.63e-5 | 1.38e-4 | 9.14e-5 | 2.29e-4 | 8.05e-5 | 1.18e-4 | 1.24e-4 | 1.43e-4 | 1.16e-4 |
+| GWW: B (the hidden drum) | 1.44e-4 | 4.37e-5 | 1.60e-4 | 6.43e-5 | 2.25e-4 | 1.04e-4 | 1.51e-4 | 1.63e-4 | 1.85e-4 | 1.25e-4 |
+| Decoy case: A (the hidden drum) | 1.31e-4 | 1.16e-4 | 8.59e-5 | 6.71e-5 | 8.40e-5 | 6.37e-5 | 1.26e-4 | 1.33e-4 | 2.06e-4 | 8.04e-5 |
+| Decoy case: rectangle | 0.142 | 0.142 | 0.142 | 0.142 | 0.142 | 0.142 | 0.142 | 0.142 | 0.142 | 0.142 |
+
+- The two GWW candidates are always within a factor 2.
+- The hidden drum B scores lower for seeds 2, 3, 5 and 6, A for the other six. The test uses seeds 2 to 6; within
+  seeds 7 to 11, A scored lower each time.
+- The decoy stays about 1000 times worse.
+
+Held-out check (tests/slow/heldout.test.ts): ten mystery drums with fresh seeds, games 1001 to 1010, never used to tune
+anything, run once on 2026-12-02 and recorded as they came out:
+
+| Game | residual_20 of S1, S2, S3 | Verdict | Best fit vs the hidden outline |
+|---|---|---|---|
+| 1001 | 1.39e-4, 9.59e-5, 2.32e-4 | One drum fits | 0.29% |
+| 1002 | 5.12e-4, 5.18e-4, 9.00e-4 | One drum fits | 0.88% |
+| 1003 | 1.16e-4, 5.10e-4, 2.68e-4 | One drum fits | 0.15% |
+| 1004 | 1.38e-4, 1.45e-4, 1.00e-4 | One drum fits | 0.14% |
+| 1005 | 9.94e-5, 8.20e-4, 1.73e-4 | One drum fits | 0.33% |
+| 1006 | 7.15e-4, 8.55e-3 (no fit), 2.90e-4 | One drum fits | 0.26% |
+| 1007 | 1.86e-4, 1.71e-4, 1.96e-4 | One drum fits | 0.19% |
+| 1008 | 1.52e-4, 6.51e-3 (no fit), 1.53e-4 | One drum fits | 0.07% |
+| 1009 | 1.74e-4, 5.94e-4, 1.23e-4 | One drum fits | 0.40% |
+| 1010 | 1.64e-4, 3.12e-4, 6.02e-3 (no fit) | One drum fits | 1.34% |
+
+10 of 10 "One drum fits"; 27 of 30 searches fit. Fitting outlines within 0.1% to 1.5% of each other. The best fit
+(the first fitting search) is 0.07% to 1.34% from the hidden outline, aligned over rotation, translation and
+reflection.
 
 Browser (headless Chrome on this laptop):
 - npm run smoke:investigator: an investigation of mystery drum #1 (three searches) takes 28.0 s and says "One drum

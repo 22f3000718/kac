@@ -2,7 +2,7 @@ import { describe, expect, it } from 'vitest';
 import { perimeter, signedArea } from '../src/geom/polygon';
 import { SmoothShape } from '../src/inverse/smoothShape';
 import { checkCandidates, conclude, decoyRectangle, investigateSpectrum, lineup, VERDICT_TEXT, type Fitted } from '../src/investigator/investigate';
-import { drumSpectrum, nodeEnv } from '../src/investigator/spectrum';
+import { nodeEnv, referenceSpectrum } from '../src/investigator/spectrum';
 import { hiddenDrumParams } from '../src/mystery/request';
 import { gwwPolygon } from '../src/spectral/meshgen/gww';
 import { mulberry32 } from '../src/spectral/rng';
@@ -44,7 +44,7 @@ describe('spectral investigator: verdict logic', () => {
 
 describe('spectral investigator: verdicts on known cases', () => {
   it('GWW: the spectrum of drum B, candidates A and B in either order: both fit, "Several distinct drums fit"', async () => {
-    const target = drumSpectrum(B, 'ear');
+    const target = referenceSpectrum(B, 'ear');
     for (const seed of SEEDS) {
       const { candidates, source } = lineup([A, B], mulberry32(seed));
       const r = await checkCandidates(target, candidates, nodeEnv);
@@ -55,7 +55,7 @@ describe('spectral investigator: verdicts on known cases', () => {
   });
 
   it('decoy: the spectrum of drum A, candidates A and a rectangle with the same area and perimeter: only A fits, "One drum fits"', async () => {
-    const target = drumSpectrum(A, 'ear');
+    const target = referenceSpectrum(A, 'ear');
     for (const seed of SEEDS) {
       const { candidates, source } = lineup([A, decoyRectangle(A)], mulberry32(seed));
       const r = await checkCandidates(target, candidates, nodeEnv);
@@ -65,8 +65,28 @@ describe('spectral investigator: verdicts on known cases', () => {
     }
   });
 
+  it('no candidate tell: across 5 reference-mesh seeds the two GWW candidates score within 10x of each other, which one is lower varies, and the decoy stays far off', async () => {
+    const rows: string[] = [];
+    const lowerIsB: boolean[] = [];
+    for (const seed of [2, 3, 4, 5, 6]) {
+      const g = await checkCandidates(referenceSpectrum(B, 'ear', seed), [{ label: 'A', outline: A }, { label: 'B', outline: B }], nodeEnv);
+      const d = await checkCandidates(referenceSpectrum(A, 'ear', seed), [{ label: 'A', outline: A }, { label: 'decoy', outline: decoyRectangle(A) }], nodeEnv);
+      const [ra, rb] = g.candidates.map((c) => c.residual20);
+      const [da, dd] = d.candidates.map((c) => c.residual20);
+      rows.push(`seed ${seed}: GWW A ${fmt(ra)}, B (hidden) ${fmt(rb)}; decoy case A ${fmt(da)}, decoy ${fmt(dd)}`);
+      expect(Math.min(ra, rb)).toBeGreaterThan(0);
+      expect(Math.max(ra, rb) / Math.min(ra, rb)).toBeLessThan(10);
+      expect(g.verdict).toBe('several');
+      expect(dd / da).toBeGreaterThan(100);
+      expect(d.verdict).toBe('one');
+      lowerIsB.push(rb < ra);
+    }
+    console.log(rows.join('\n'));
+    expect(new Set(lowerIsB).size).toBe(2);
+  });
+
   it('mystery drum #1 from its spectrum alone: three searches, "One drum fits"', async () => {
-    const target = drumSpectrum(SmoothShape.create(3, hiddenDrumParams(1)).outline(256), 'clip');
+    const target = referenceSpectrum(SmoothShape.create(3, hiddenDrumParams(1)).outline(256), 'clip');
     const r = await investigateSpectrum(target, nodeEnv, { seed: 1 });
     console.log(`mystery #1: ${r.runs.map((s) => `${s.id} residual_20 ${fmt(s.residual20)} (${(s.ms / 1000).toFixed(1)} s)`).join(', ')}; groups ${JSON.stringify(r.groups)} -> ${VERDICT_TEXT[r.verdict]}`);
     expect(r.verdict).toBe('one');

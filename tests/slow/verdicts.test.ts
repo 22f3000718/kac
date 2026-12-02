@@ -1,7 +1,7 @@
 import { describe, expect, it } from 'vitest';
 import { SmoothShape } from '../../src/inverse/smoothShape';
 import { investigateSpectrum, VERDICT_TEXT } from '../../src/investigator/investigate';
-import { drumSpectrum, nodeEnv } from '../../src/investigator/spectrum';
+import { nodeEnv, referenceSpectrum } from '../../src/investigator/spectrum';
 import { hiddenDrumParams } from '../../src/mystery/request';
 
 // The ten mystery drums of the page (games 1 to 10), each investigated from its spectrum alone.
@@ -11,7 +11,7 @@ describe('spectral investigator: the ten mystery drums', () => {
     const verdicts: string[] = [];
     const all: number[] = [];
     for (let g = 1; g <= 10; g++) {
-      const target = drumSpectrum(SmoothShape.create(3, hiddenDrumParams(g)).outline(256), 'clip');
+      const target = referenceSpectrum(SmoothShape.create(3, hiddenDrumParams(g)).outline(256), 'clip');
       const r = await investigateSpectrum(target, nodeEnv, { seed: g });
       verdicts.push(r.verdict);
       all.push(...r.runs.map((s) => s.residual20));

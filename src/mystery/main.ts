@@ -10,6 +10,7 @@ import { shapeError } from '../inverse/shapeError';
 import { SmoothShape } from '../inverse/smoothShape';
 import { checkCandidates, decoyRectangle, investigateSpectrum, lineup, VERDICT_TEXT, type InvestigationEvent, type InvestigatorEnv, type Verdict } from '../investigator/investigate';
 import { InvestigatorPanel } from '../investigator/panel';
+import { REFERENCE_SEED } from '../investigator/reference';
 import { DrumRenderer, prepareRenderer } from '../render/drumRenderer';
 import { ortho, type Mat4 } from '../render/gl';
 import { MAX_MODE_TEXELS } from '../render/shaders';
@@ -232,10 +233,15 @@ async function main(): Promise<void> {
     const h = { spec, outline, center, radiusAt, drum: null as Installed | null, t: null as Float64Array | null };
     hidden = h;
     status.textContent = 'tuning a hidden drum...';
-    const d = await install('mystery', outline, spec.kind === 'polygon' ? 'ear' : 'clip');
+    const corners = spec.kind === 'polygon' ? 'ear' : 'clip';
+    const d = await install('mystery', outline, corners);
     if (hidden !== h) return;
     h.drum = d;
-    h.t = d.data.lambdas;
+    // The target spectrum comes from the drum's reference mesh, never used to score a shape (investigator/reference.ts).
+    const ref = await jobs.run('fine', outline, 40, REFERENCE_SEED, corners);
+    if (hidden !== h) return;
+    if (!ref.ok) throw new Error(`could not mesh the hidden drum: ${ref.detail}`);
+    h.t = ref.values;
     state.hiddenReady = true;
     solveBtn.disabled = invBtn.disabled = spec.kind !== 'game';
     frame(panels[1], 0, 0, answerViewRadius(h.t));

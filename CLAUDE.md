@@ -93,7 +93,8 @@ Full plan, milestones and acceptance tests: @docs/PLAN.md
     - verdicts in fixed wording: One drum fits / Several distinct drums fit / No fit found;
     - candidate mode with neutral shuffled labels, and decoyRectangle (drum A's area and perimeter).
   - src/investigator/panel.ts and /mystery.html: investigate, reveal (true area and perimeter), candidates: GWW pair, with a decoy.
-  - Verdicts: mystery drums 1-10 all "One drum fits" (26/30 searches fit; npm run test:slow), GWW "Several distinct drums fit", decoy "One drum fits". Heat-trace validation: worst area 1.01%, perimeter 4.25%, all within the stated uncertainty.
+  - Target spectrum of a hidden drum: its reference mesh (src/investigator/reference.ts, seed 7); scoring mesh seed 1. No candidate scores exactly 0.
+  - Verdicts: mystery drums 1-10 all "One drum fits" (26/30 searches fit; npm run test:slow), GWW "Several distinct drums fit", decoy "One drum fits". Held-out games 1001-1010 (tests/slow/heldout.test.ts, run once, recorded as-is): 10/10 "One drum fits", 27/30 searches fit. Heat-trace validation: worst area 1.01%, perimeter 4.25%, all within the stated uncertainty.
   - No network: tests/noNetwork.test.ts (source, package files, built bundle) and npm run check:network (production build, every page, stubbed fetch/XHR/WebSocket/EventSource/sendBeacon, workers attached, negative controls). GWW replay is bundled (src/mystery/gwwReplay.json).
   - npm run smoke:investigator drives the panel in headless Chrome. The CDP helper (scripts/cdp.mjs) can serve the production build (preview) and listen to protocol events.
 - [ ] M7 Polish and deploy as a static site

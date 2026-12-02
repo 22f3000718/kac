@@ -1,13 +1,32 @@
 # How KAC was built
 
-KAC was built by its owner working with Claude Code (Claude Opus 5.5) over two days, 2026-12-01 and 2026-12-02. The app
-itself uses no AI: it is a static site with no API keys and no network calls at runtime (checked by
-tests/noNetwork.test.ts and npm run check:network).
+KAC was built over two days, 2026-12-01 and 2026-12-02, by Akshay working with Claude in two roles. The app itself
+uses no AI: it is a static site with no API keys and no network calls at runtime (checked by tests/noNetwork.test.ts
+and npm run check:network).
+
+## Who did what
+
+- **Claude in a chat conversation: planner and reviewer.**
+  - Worked out the plan with Akshay.
+  - Wrote each milestone's specification and done-when tests.
+  - Reviewed every milestone report and wrote the corrections.
+- **Claude Code (Claude Opus 5.5): builder.** Wrote the code, the tests and the documents in the repository, ran
+  every check and reported the measured numbers.
+- **Akshay: decides.** Read the plans, reports and reviews, made the decisions, and relayed each specification and
+  review from the chat to Claude Code. The two Claude roles never talked to each other directly.
+
+## Decisions by Akshay
+
+- Choosing KAC ("Can you hear the shape of a drum?") as the project.
+- Ruling out manufacturing themes for it.
+- Building the project with Claude rather than featuring Claude inside it.
+- No AI at runtime: a static site with no keys and no network calls. A first version of M6 called Claude at runtime;
+  it was archived unused (branch archive/m6-agent, 128abff) and rebuilt as deterministic code.
 
 ## Workflow
 
 - **Planning in chat.** The project, the choice of P1 finite elements over finite differences, the physics reference and
-  the seven milestones with their done-when tests were worked out in a chat conversation before any code. The result is
+  the seven milestones with their done-when tests were worked out in the chat before any code. The result is
   docs/PLAN.md.
 - **CLAUDE.md as the standing brief.** It holds what the project is, the environment rules, the stack, the code style
   and the workflow rules. Claude Code reads it at the start of every session, and it also carries the Status section.
@@ -15,18 +34,20 @@ tests/noNetwork.test.ts and npm run check:network).
     npm test.
   - The workflow rules include: one milestone at a time; tests against analytic results first; never weaken a tolerance
     without saying why; commit per milestone.
-- **One milestone per prompt.** Each prompt gave one milestone's specification and its done-when tests. The prompt
-  sometimes began with corrections from the review of the previous milestone, committed separately first. Claude Code
-  did not start the next milestone until the owner had reviewed the current one.
+- **One milestone per prompt.** Each prompt to Claude Code gave one milestone's specification and its done-when tests.
+  A prompt sometimes began with corrections from the review of the previous milestone, committed separately first.
+  Claude Code did not start the next milestone until the review had come back.
 - **Tests first.**
   - For numerical code, the tests come first, written against analytic results: rectangle and disk spectra,
     convergence orders, the exact isospectrality of the GWW pair under transplantation, finite-difference gradient
     checks, and Bernstein's bound for clicks.
   - Then the implementation; then the measured numbers are reported, whether or not they pass.
   - Browser behavior is checked by scripts that drive headless Chrome over the DevTools protocol (scripts/*.mjs).
-- **A review after each milestone.** Claude Code ended each milestone with a report: the numbers against each done-when
-  item, the decisions taken and anything unresolved. The owner reviewed it and replied with acceptance and corrections.
-  Every published number lives in docs/RESULTS.md with the test or script that produces it.
+- **A review after each milestone.**
+  - Claude Code ended each milestone with a report: the numbers against each done-when item, the decisions taken and
+    anything unresolved.
+  - Akshay took the report to the reviewing chat, decided on its review, and relayed acceptance and corrections.
+  - Every published number lives in docs/RESULTS.md with the test or script that produces it.
 
 ## Problems Claude Code caught itself
 
@@ -75,9 +96,15 @@ Found by its own tests, checks or measurements during a milestone, and fixed bef
     20.
   - Without a mesh-error correction the coarse phase bent the GWW corners by 0.13 to 0.2.
   - 45 of 50 ellipses passed before continuation in modes and harmonics; 49 of 50 after.
-  - A planned 1% bound for the blind GWW search on independent meshes did not hold at 2,600 vertices (1.88%). The test
-    was rewritten to require the error to shrink with resolution (0.41% at 10,000 vertices), and this was reported in
-    the milestone report.
+  - The blind GWW search, on independent meshes with no knowledge of drum A, was first given a fixed bound: within 1%
+    of A at about 2,600 vertices. It came out at 1.88%, so the bound failed. The test was changed to a convergence
+    criterion, and the change and the failing number were reported in the milestone report.
+    - The first number shows that a fixed bound measures the mesh, not the method. On these meshes the exact drum A
+      itself mismatches B's target spectrum by 4.3e-3 rms, while the search found a polygon at 1.1e-3. The eigenvalues
+      cannot separate shapes closer than the P1 error, so the shape the search settles on moves with the mesh.
+    - The convergence test asks what the method must deliver: the distance to A shrinks as the mesh is refined. It went
+      from 1.88% at 2,600 vertices to 0.41% at 10,000, while staying 32% from B. A fixed 1% bound would have passed or
+      failed depending on the mesh chosen, not on whether the search finds A.
 - **M5 checks, ee116f7.** A refactor in this commit silently changed every mystery drum's search start; the smoke test
   caught it with one solve at 10.45 s (limit 10 s). The M5 starts were restored before the ten counted smoke runs.
 - **M6 (deterministic investigator)**
@@ -94,7 +121,8 @@ Found by its own tests, checks or measurements during a milestone, and fixed bef
 
 ## Corrections that came from review
 
-Raised by the owner when reviewing a milestone report, and committed as their own change before the next milestone.
+Written by the reviewing chat from Claude Code's milestone reports, decided on and relayed by Akshay, and committed as
+their own change before the next milestone.
 
 - **After M1, 7c26035.**
   - The npm cache path in CLAUDE.md was wrong.
@@ -124,3 +152,8 @@ Raised by the owner when reviewing a milestone report, and committed as their ow
 - **After the first M6, archived at 128abff (branch archive/m6-agent).** A scope change. The first M6 called Claude at
   runtime through a proxy; it was archived unused, never run against the API. M6 was rebuilt as deterministic code,
   with a test that no page makes a network request.
+- **After M6, commit "M6 fixes: no candidate tell, held-out check, authorship".**
+  - A candidate tell: the hidden drum's target spectrum and the candidates' scores used the same mesh, so the candidate
+    that was the hidden drum scored exactly 0. The target now comes from a separate reference mesh.
+  - A held-out check: ten fresh mystery drums, run once and recorded as they came out.
+  - This document: it now describes the two Claude roles, with Akshay deciding.
