@@ -3,7 +3,7 @@
   <head>
     <meta charset="UTF-8" />
     <meta name="viewport" content="width=device-width, initial-scale=1.0" />
-    <title>KAC M5 hear the shape</title>
+    <title>KAC hear the shape</title>
     <style>
       :root { color-scheme: dark; }
       [hidden] { display: none !important; }
@@ -16,10 +16,30 @@
       button { font: inherit; background: #111621; color: #c9d3e3; border: 1px solid #222a3a; padding: 0.2rem 0.7rem; border-radius: 4px; cursor: pointer; }
       button.on { background: #17324a; border-color: #2f6d9c; color: #e6f4ff; }
       button:disabled { opacity: 0.4; cursor: default; }
-      #stage { position: relative; flex: 1; min-height: 0; }
+      #main { flex: 1; min-height: 0; display: flex; }
+      #stage { position: relative; flex: 1; min-width: 0; }
       #stage canvas { position: absolute; inset: 0; width: 100%; height: 100%; display: block; }
       #gl { touch-action: none; }
       #ink { pointer-events: none; }
+      #inv { width: 390px; flex: none; display: flex; flex-direction: column; border-left: 1px solid #1a2130; background: #070a10; min-height: 0; }
+      .inv-head { padding: 0.55rem 0.8rem; border-bottom: 1px solid #1a2130; font-weight: 600; }
+      .inv-body { flex: 1; overflow-y: auto; padding: 0.3rem 0.8rem 0.8rem; font-size: 12.5px; }
+      .inv-body p { margin: 0.4rem 0; }
+      .inv-sec { margin: 0.8rem 0 0.3rem; color: #8fa3bf; }
+      .inv-est { border-collapse: collapse; width: 100%; }
+      .inv-est th, .inv-est td { text-align: left; padding: 0.1rem 0.4rem 0.1rem 0; font-weight: normal; }
+      .inv-est th { color: #6b7385; }
+      .inv-card { border: 1px solid #1d2535; border-radius: 4px; padding: 0.35rem 0.5rem; margin: 0.4rem 0; background: #0b1019; }
+      .inv-title { color: #8fc7ff; }
+      .inv-status.ok { color: #bfe3c8; }
+      .inv-status.no { color: #e6a99a; }
+      .truth { color: #f0cf9a; }
+      .inv-verdict { border-left: 3px solid #4f6f8f; padding: 0.3rem 0.6rem; margin: 0.8rem 0; background: #0c121c; }
+      .inv-verdict.one { border-color: #5aa36b; }
+      .inv-verdict.several { border-color: #c99a55; }
+      .inv-verdict.none { border-color: #b4574a; }
+      .inv-verdict-text { font-size: 1.05rem; font-weight: 600; }
+      .inv-verdict ul { margin: 0.3rem 0; padding-left: 1.1rem; }
       footer { padding: 0.4rem 1.25rem; min-height: 1.5em; white-space: pre-wrap; }
     </style>
   </head>
@@ -27,12 +47,16 @@
     <header>
       <h1>Can you hear the shape of a drum?</h1>
       <div class="group"><button id="m-mystery" class="on">mystery drum</button><button id="m-gww">two answers (GWW)</button></div>
-      <div class="group" id="mystery-ctl"><button id="new">new drum</button><button id="solve">solve</button><button id="reveal" disabled>reveal</button></div>
+      <div class="group" id="mystery-ctl"><button id="new">new drum</button><button id="solve">solve</button><button id="investigate">investigate</button><button id="reveal" disabled>reveal</button></div>
       <div class="group" id="gww-ctl" hidden><button id="replay">replay</button></div>
+      <div class="group"><span class="dim">candidates:</span><button id="cand-gww">GWW pair</button><button id="cand-decoy">with a decoy</button></div>
     </header>
-    <div id="stage">
-      <canvas id="gl"></canvas>
-      <canvas id="ink"></canvas>
+    <div id="main">
+      <div id="stage">
+        <canvas id="gl"></canvas>
+        <canvas id="ink"></canvas>
+      </div>
+      <aside id="inv"></aside>
     </div>
     <footer id="status" class="dim">starting...</footer>
     <script type="module" src="/src/mystery/main.ts"></script>

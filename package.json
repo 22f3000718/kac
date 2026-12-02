@@ -16,7 +16,9 @@
     "smoke:visual": "node scripts/visual-smoke.mjs",
     "smoke:draw": "node scripts/draw-smoke.mjs",
     "test:slow": "node scripts/vitest.mjs --slow run",
-    "smoke:mystery": "node scripts/mystery-smoke.mjs"
+    "smoke:mystery": "node scripts/mystery-smoke.mjs",
+    "check:network": "node scripts/network-check.mjs",
+    "smoke:investigator": "node scripts/investigator-smoke.mjs"
   },
   "devDependencies": {
     "@types/node": "^26.6.11",

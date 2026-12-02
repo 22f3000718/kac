@@ -6,6 +6,8 @@ const page = (p: string) => fileURLToPath(new URL(p, import.meta.url));
 export default defineConfig({
   worker: { format: 'es' },
   build: {
+    // No modulepreload polyfill: it would fetch chunks with fetch() on browsers without modulepreload support.
+    modulePreload: { polyfill: false },
     rollupOptions: { input: { main: page('./index.html'), bench: page('./bench.html'), audio: page('./audio.html'), glcheck: page('./glcheck.html'), visual: page('./visual.html'), draw: page('./draw.html'), mystery: page('./mystery.html') } },
   },
   test: {

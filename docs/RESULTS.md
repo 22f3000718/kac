@@ -149,3 +149,60 @@ seeds, also had no timeout, but one of their solves took 10.45 s (82 iterations)
 times over the ten runs: 8.0-8.9 s, 6.6-8.0 s, 7.9-8.6 s, 6.7-7.4 s, 6.5-6.9 s (slowest 8.87 s, under the 10 s limit);
 shape errors after reveal 0.40%, 1.46%, 1.24%, 0.82%, 0.65%, identical in every run. 16 frames over 20 ms in 50
 solves. The single GWW timeout seen during M5 has not recurred in 18 runs.
+
+## M6 Spectral investigator (deterministic, no AI at runtime)
+
+Heat-trace estimates of area, perimeter and L^2/(4 pi A) from the first 40 eigenvalues (tests/heatTrace.test.ts).
+Each spectrum comes from the app's fine P1 mesh (~2,600 vertices), as the investigator sees it; rectangles were also
+run with their exact eigenvalues.
+
+| Set | Worst error: area | perimeter | L^2/(4 pi A) | Within the stated uncertainty |
+|---|---|---|---|---|
+| Calibration (disk, ellipses 1.5 and 2, square, rectangle 2 x 1, GWW A and B, mystery drums 1-6) | 1.77% | 5.92% | 10.25% | 45/45 |
+| Validation (mystery drums 7-14, four K = 4 smooth shapes, ellipses 1.3 and 1.8, rectangle 1.5 x 1, an L-shape) | 1.01% | 4.25% | 7.59% | 51/51 |
+
+Stated uncertainties run 1.0% to 2.2% for area, 3.1% to 7.2% for perimeter, 5.1% to 12.3% for L^2/(4 pi A). The
+floors were fixed on the calibration set before the validation set was run.
+
+How the fit was settled:
+- Without a correction for the P1 error, the square gives -0.8% area and -3.3% perimeter from its exact eigenvalues,
+  but -3.1% and -10.2% from its P1 eigenvalues.
+- On the fine meshes the P1 excess is (lambda_h / lambda - 1) / (lambda A / N_v) = 0.0757 to 0.0775 for every mode 1
+  to 40 on three rectangles. The estimator removes it; after that, P1 and exact rectangle spectra give the same
+  estimates (within 0.06%).
+- Windows starting below t = 3 / lambda_40 gave errors of 10% to over 100% with C fitted.
+
+Thresholds (residual_20 = rms relative mismatch of the first 20 eigenvalues against the hidden drum, on a fresh fine
+mesh):
+
+| Shape | residual_20 | Shape distance |
+|---|---|---|
+| Searches that found mystery drums 1-4 (12 runs, 10 good) | 1.6e-4 to 5.7e-4 | 0.3% to 1.5% between the good ones |
+| Near miss (drum 1, second start) | 2.2e-3 | 3.2% from the good fit |
+| Local minimum (drum 4, second start) | 1.3e-2 | 10.1% from the good fit |
+| GWW: candidate A against B's spectrum / candidate B | 1.1e-4 / 0 | 31.8% apart |
+| GWW: polygon searches from jittered A / jittered B | 1.8e-4 / 6.0e-5 | 31.8% apart; 0.11% from A |
+| GWW: smooth near-circle search for B's spectrum | 2.6e-2 | |
+
+So a shape fits when residual_20 < 1e-3, and two shapes are distinct when they differ by more than 10% of their area
+after the best alignment.
+
+Verdicts (tests/investigator.test.ts, tests/slow/verdicts.test.ts):
+
+| Case | Result |
+|---|---|
+| Mystery drums 1-10, three searches each, from the spectrum alone | "One drum fits" for all 10. 26 of 30 searches fit (residual_20 1.0e-4 to 7.9e-4); fitting outlines within 0.3% to 3.6% of each other; misses at 1.0e-3 to 2.8e-3. Searches 3.3 to 8.5 s each in Node. |
+| Same, with searches fitting 15 modes instead of 20 | Also 10/10, but only 22 of 30 searches fit, and three drums rested on a single fitting search; the investigator fits 20 |
+| GWW: B's spectrum, candidates A and B (neutral labels, both orders) | both fit (1.14e-4 and 0), 31.8% apart: "Several distinct drums fit" |
+| Decoy: A's spectrum, candidates A and a rectangle with A's area and perimeter (both orders) | A fits (0), the rectangle does not (0.142): "One drum fits" |
+
+Browser (headless Chrome on this laptop):
+- npm run smoke:investigator: an investigation of mystery drum #1 (three searches) takes 28.0 s and says "One drum
+  fits". Reveal fills in the true values. The GWW pair gives "Several distinct drums fit" with neutral labels, and the
+  decoy "One drum fits". No draw-loop errors, and every strike was acknowledged.
+- npm run check:network: the production build served statically, every page exercised with fetch, XMLHttpRequest,
+  WebSocket, EventSource and sendBeacon stubbed to fail, and workers attached. Zero blocked calls on all seven pages;
+  every request (documents, scripts, one favicon) went to the page's own origin. The negative controls are caught: a
+  main-thread fetch by the stub, a worker fetch in the request log.
+- tests/noNetwork.test.ts: no network API in the source, no Anthropic package in package.json or the lockfile, and the
+  27 files of a fresh production build contain neither Anthropic code nor a network API.

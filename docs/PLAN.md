@@ -72,7 +72,7 @@ Fit:
 - Residuals (λ_n - t_n)/t_n on the first 10 to 15 modes, absolute eigenvalues with r0 free (size counts, so the target carries the area).
 - Levenberg-Marquardt with the Jacobian from the discrete derivatives, with multi-start support.
 - Searches run on a coarse mesh (~800 vertices); the final polish runs on the live fine mesh.
-- Clean API (start a search with parameters and an initial shape, stream progress events with intermediate shapes, cancel) so M6 can drive it.
+- Clean API (start a search with parameters and an initial shape, stream progress events with intermediate shapes, cancel) so the M6 investigator can drive it.
 
 Done when:
 - Gradient check: discrete derivatives vs central finite differences, relative error < 1e-5 for simple eigenvalues and for cluster sums.
@@ -97,26 +97,56 @@ Decisions taken in M5:
   - What the structured run knows: its start (A or B with jittered corners, by design) and the structured mesh of the unjittered start drum, mapped onto the moving polygon. It shows that A satisfies B's spectrum exactly; it does not discover A blind.
   - The blind version runs on independent mesher meshes, with no knowledge of A or B beyond the jittered start, and reaches the discretization level (1.88% from A at 2.6k vertices, 0.41% at 10k).
 
-### M6 Claude layer (optional)
-The app must work fully without an API key. Claude's job is the reasoning around the search, not the search itself:
-- Use Weyl's law to estimate area and perimeter, and pick starting shapes.
-- Run several searches from different starting points.
-- Detect when runs reach different shapes with the same spectrum, and explain the non-uniqueness.
-- Narrate the process.
-Build: tool calls into the solver, a serverless proxy for the API key, and recorded runs that the public demo replays.
+### M6 Spectral investigator (deterministic)
+The project is built with Claude Code; the app itself uses no AI, no API key and no network at runtime. The investigator is plain code around the M5 search.
+
+From a spectrum alone (/mystery.html, "investigate"):
+- Estimate area, perimeter and L²/(4πA) from the heat trace Z(t) = Σ exp(-λ_n t) ~ A/(4πt) - L/(8√(πt)) + C, with uncertainties whose accuracy is measured on known shapes. True values appear after Reveal.
+- Run several searches (InverseSolver) from different starts and show each result.
+- Compare what they found and give a verdict in fixed wording: "One drum fits", "Several distinct drums fit" or "No fit found".
+
+Candidate mode: given a target spectrum and candidate outlines (neutral labels, random order), report which fit. Cases: GWW (both fit) and a decoy (drum A fits, the decoy does not).
+
+Done when:
+- Verdict tests on the 10 mystery drums, GWW and the decoy all give the correct verdict.
+- A test asserts that no network requests happen on any page (fetch and XHR stubbed, failing on any call).
+- No @anthropic-ai package in package.json or the bundle.
+- The existing tests and browser checks still pass.
+
+Decisions taken in M6:
+- **Heat trace.**
+  - The fit compares like with like: the truncated sum Σ_{n<N} e^{-λ_n t} + ½ e^{-λ_N t} against the Weyl density integrated up to λ_N, A(1 - e^{-λ_N t})/(4πt) - L erf(√(λ_N t))/(8√(πt)) + C, still linear in (A, L, C).
+  - Windows t ∈ [3, 20], [4, 30], [5, 40], [3, 40] / λ_N, C fitted. Below 3/λ_N the discreteness of the staircase at the cutoff dominates (errors of 10 to 100%).
+  - P1 eigenvalues exceed the exact ones by c λ A/N_v with c = 0.0757 to 0.0775 for every mode 1 to 40 on rectangles; the excess is removed before the fit (every spectrum here comes from the app's fine meshes, N_v ≈ 2600). This uses no information about the drum.
+  - Value: median over the windows. Uncertainty: half their spread plus a floor (1% area, 3% perimeter, 5% L²/(4πA)), fixed on calibration shapes before the validation shapes were run.
+- **Thresholds**, from searches on mystery drums and the GWW candidates:
+  - A shape fits when the rms relative mismatch of its first 20 eigenvalues (on a fresh fine mesh) is below 1e-3. Good fits measured 6e-5 to 5.7e-4, a near miss 2.2e-3, local minima 1.3e-2 and above.
+  - Two shapes are distinct when they differ by more than 10% of their area after the best rotation, translation and reflection.
+- **Verdict.** Fitting outlines are grouped: each joins the first group whose first member is within 10%. No group: "No fit found"; one: "One drum fits"; two or more: "Several distinct drums fit". The wording never claims uniqueness: "One drum fits" comes with a fixed note that agreement is evidence, not proof.
+- **Searches.**
+  - Three starts: near-circles with 2%, 8% and 8% random harmonics.
+  - Each search fits 20 modes, the ones the verdict judges. On the ten mystery drums 26 of 30 searches then fit, against 22 of 30 with 15 modes.
+- **Candidates.**
+  - Each candidate's spectrum is computed on the same fine mesh pipeline as the hidden drum's, and judged by the same threshold.
+  - The decoy is a rectangle with drum A's area and perimeter, so the first two heat-trace terms cannot tell them apart.
+  - Labels are "candidate 1", "candidate 2" after a random shuffle; only Reveal says which is the hidden drum.
+- **No network.**
+  - The GWW replay is bundled (imported JSON), not fetched, and the modulepreload polyfill (which can call fetch) is off.
+  - npm run check:network serves the production build and opens every page with fetch, XMLHttpRequest, WebSocket, EventSource and sendBeacon stubbed. Workers are attached and their request logs watched. Negative controls (a main-thread fetch, a worker fetch) must be caught.
+- **Archive.** A first M6, with Claude called at runtime through a proxy, is kept on branch archive/m6-agent for reference. It was never run against the API.
 
 ### M7 Polish and deploy
-UI, presets (square, disk, GWW pair, guitar body, star), visual identity, README with the math, deploy, demo video.
+UI, presets (square, disk, GWW pair, guitar body, star), visual identity, README with the math, demo video. Deploy as a static site: the build output only, no server code, no keys, no network calls at runtime.
 
 ## Cut order if time runs short
-M6, then mic input, then extra presets. Never cut the isospectral demo.
+Mic input, then extra presets. Never cut the isospectral demo.
 
 ## Demo video (about 75 s)
 1. 0 to 5 s: draw a blob, tap it, and it rings and glows.
 2. Strike at different points and the timbre changes.
 3. The GWW pair: two different shapes that sound identical.
 4. Mystery drum: the shape is reconstructed from its sound alone.
-5. Claude's reasoning: two valid answers, and why both are right.
+5. The investigator: two candidate outlines both fit the spectrum, and why both are right.
 
 ## Known limits (state them honestly in the README)
 - Linear FEM has an O(h²) eigenvalue error, and the error grows for higher modes.

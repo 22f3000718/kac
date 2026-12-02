@@ -3,7 +3,7 @@
 ## What and why
 Browser app: the user draws a closed shape, it becomes a drum membrane, and tapping it plays the physically correct sound from its Laplacian eigenmodes, with a shader showing the vibrating surface and nodal lines. The inverse mode ("hear the shape") reconstructs an unknown drum from its spectrum and shows that the answer is not always unique (Gordon-Webb-Wolpert isospectral drums).
 
-Owner: Akshay, final-year dual-degree student (Data Science, IIT Madras). Built for the Claude Builder Club with the goal of being featured by Anthropic. It must be visually and sonically striking within 5 seconds, and must survive scrutiny from engineers and mathematicians. Correctness of the math is non-negotiable.
+Owner: Akshay, final-year dual-degree student (Data Science, IIT Madras). Built with Claude Code for the Claude Builder Club, with the goal of being featured by Anthropic. The app itself uses no AI (how it was built: docs/BUILT_WITH_CLAUDE.md). It must be visually and sonically striking within 5 seconds, and must survive scrutiny from engineers and mathematicians. Correctness of the math is non-negotiable.
 
 Full plan, milestones and acceptance tests: @docs/PLAN.md
 
@@ -20,6 +20,7 @@ Full plan, milestones and acceptance tests: @docs/PLAN.md
 - Zero external assets: every sound is synthesized, every visual is procedural.
 - Heavy numerics run in a Web Worker.
 - Tests with Vitest. Numerical code must be testable in Node without a browser.
+- A static site: no AI, no API keys, no server code and no network calls at runtime. Enforced by tests/noNetwork.test.ts (source, dependencies, bundle) and npm run check:network (every page, stubbed fetch and XHR, workers watched).
 
 ## Code style
 - Sparse comments: only where the math is non-obvious, and then cite the equation.
@@ -74,8 +75,8 @@ Full plan, milestones and acceptance tests: @docs/PLAN.md
     - residuals.ts: power sums for clusters.
     - search.ts: Levenberg-Marquardt with trust radius, mode and harmonic continuation, and defect correction for the coarse phase.
     - shapeError.ts.
-  - API for M6: InverseSolver.start(options, inits, onProgress), returning a handle with done and cancel (src/inverse/client.ts). It runs in a worker.
-  - /mystery.html: sound-only pad, Solve with a morph, Reveal; GWW mode replays public/replays/gww.json, written by tests/slow/gww.test.ts.
+  - Search API: InverseSolver.start(options, inits, onProgress), returning a handle with done and cancel (src/inverse/client.ts). It runs in a worker.
+  - /mystery.html: sound-only pad, Solve with a morph, Reveal; GWW mode replays src/mystery/gwwReplay.json (bundled, written by tests/slow/gww.test.ts).
   - Results:
     - Ellipses 49/50 under 2% shape error.
     - Random targets 18/20 with 5 starts (2 matched spectra at 3-4%).
@@ -83,5 +84,16 @@ Full plan, milestones and acceptance tests: @docs/PLAN.md
     - Browser solve median 6.9 s.
   - smoke:mystery: 10/10 consecutive passes (2026-12-02), no GWW timeout in 18 runs; slowest solve 8.87 s. The draw loop records exceptions in window.__mystery.drawErrors.
   - Leak audit (2026-12-02): every search knows only the target eigenvalues and its start; coarse-phase defect correction uses the starting shape only (the coarseTarget option is gone, GWW included). tests/mysteryBlind.test.ts reruns a mystery solve from the spectrum alone and gets a bit-identical result.
-- [ ] M6 Claude layer (optional)
-- [ ] M7 Polish and deploy
+- [x] M6 Deterministic investigator (2026-12-02). 91 default tests pass. No AI at runtime; a first, Claude-powered M6 is archived on branch archive/m6-agent (128abff), never run against the API.
+  - src/investigator/investigate.ts:
+    - heat-trace estimates (src/inverse/heatTrace.ts, P1 excess removed);
+    - three 20-mode searches from near-circle starts;
+    - fits when residual_20 < 1e-3 (rms relative over the first 20 eigenvalues, fresh fine mesh);
+    - distinct when the aligned area difference is > 10%;
+    - verdicts in fixed wording: One drum fits / Several distinct drums fit / No fit found;
+    - candidate mode with neutral shuffled labels, and decoyRectangle (drum A's area and perimeter).
+  - src/investigator/panel.ts and /mystery.html: investigate, reveal (true area and perimeter), candidates: GWW pair, with a decoy.
+  - Verdicts: mystery drums 1-10 all "One drum fits" (26/30 searches fit; npm run test:slow), GWW "Several distinct drums fit", decoy "One drum fits". Heat-trace validation: worst area 1.01%, perimeter 4.25%, all within the stated uncertainty.
+  - No network: tests/noNetwork.test.ts (source, package files, built bundle) and npm run check:network (production build, every page, stubbed fetch/XHR/WebSocket/EventSource/sendBeacon, workers attached, negative controls). GWW replay is bundled (src/mystery/gwwReplay.json).
+  - npm run smoke:investigator drives the panel in headless Chrome. The CDP helper (scripts/cdp.mjs) can serve the production build (preview) and listen to protocol events.
+- [ ] M7 Polish and deploy as a static site

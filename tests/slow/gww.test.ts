@@ -31,7 +31,7 @@ describe('M5 GWW: polygon search for the spectrum of drum B', () => {
       expect(from === 'A' ? eA : eB).toBeLessThan(1e-3);
       expect(from === 'A' ? eB : eA).toBeGreaterThan(0.1);
     }
-    writeFileSync('public/replays/gww.json', JSON.stringify(replay));
+    writeFileSync('src/mystery/gwwReplay.json', JSON.stringify(replay));
     console.log(rows.join('\n'));
   });
 
