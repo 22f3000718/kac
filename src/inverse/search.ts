@@ -18,11 +18,10 @@ export interface Resolution {
 }
 
 export interface SearchOptions {
-  target: ArrayLike<number>; // ascending eigenvalues of the drum to find
-  // Target for the coarse phase when one at matching resolution is known (the structured GWW meshes). Otherwise the
-  // coarse phase uses defect correction: target t_n lambda_coarse_n / lambda_fine_n, the ratio measured once on the
-  // starting shape, so the coarse search does not bend the shape to absorb its own discretization error.
-  coarseTarget?: ArrayLike<number>;
+  target: ArrayLike<number>; // ascending eigenvalues of the drum to find; the only thing a search knows about it
+  // Defect correction: the coarse phase fits t_n lambda_coarse_n / lambda_fine_n, the ratio measured once on the
+  // starting shape (never on the drum to find), so the coarse search does not bend the shape to absorb its own
+  // discretization error.
   defectCorrection?: boolean; // default true
   nModes?: number; // residual modes (10 to 15), default 15
   coarse?: Resolution; // search mesh, default ~800 vertices
@@ -137,16 +136,16 @@ export class Search {
     readonly start = 0,
   ) {
     this.target = makeTarget(opts.target, opts.nModes ?? 15);
-    this.coarseTarget = opts.coarseTarget ? { t: Float64Array.from({ length: this.target.t.length }, (_, i) => opts.coarseTarget![i]), clusters: this.target.clusters } : this.target;
+    this.coarseTarget = this.target;
     this.nev = this.target.t.length + 3;
     this.scale = diskRadiusFor(this.target.t[0]);
     this.shape = createShape(init);
     this.given = init.kind === 'polygon' ? (init.meshes ?? {}) : {};
   }
 
-  // Defect correction (see SearchOptions.coarseTarget): one fine solve of the starting shape.
+  // Defect correction (see SearchOptions.defectCorrection): the starting shape on a fine and on the coarse mesh.
   private correctCoarseTarget(): void {
-    if (this.opts.coarseTarget || this.opts.defectCorrection === false || this.opts.fine === null) return;
+    if (this.opts.defectCorrection === false || this.opts.fine === null) return;
     const fine = this.opts.fine ?? FINE_SEARCH;
     const probe = this.shape.clone();
     const m = this.given.fine;

@@ -3,15 +3,15 @@ import { makeDrumData, modeFrequency, type DrumData } from '../audio/dsp/modal';
 import { DrumJobs } from '../draw/jobs';
 import { PointLocator } from '../geom/locator';
 import { InverseSolver } from '../inverse/client';
-import { nearCircle, type Progress } from '../inverse/search';
+import type { Progress } from '../inverse/search';
 import { shapeError } from '../inverse/shapeError';
 import { SmoothShape } from '../inverse/smoothShape';
 import { DrumRenderer, prepareRenderer } from '../render/drumRenderer';
 import { ortho, type Mat4 } from '../render/gl';
 import { MAX_MODE_TEXELS } from '../render/shaders';
 import type { Mesh } from '../spectral/mesh';
-import { mulberry32 } from '../spectral/rng';
 import { VisualVoices } from '../visual/voices';
+import { answerViewRadius, hiddenDrumParams, solveRequest } from './request';
 
 const NC = 4 * MAX_MODE_TEXELS;
 
@@ -137,7 +137,7 @@ async function main(): Promise<void> {
 
   // ---- Mystery drum ----
   let seed = Number(new URLSearchParams(location.search).get('seed') ?? Date.now() % 100000);
-  let hidden: { shape: SmoothShape; outline: Float64Array; drum: Installed | null; t: Float64Array | null } | null = null;
+  let hidden: { game: number; shape: SmoothShape; outline: Float64Array; drum: Installed | null; t: Float64Array | null } | null = null;
   let answer: { prev: Float64Array; next: Float64Array; at: number; final: boolean; outline: Float64Array; drumId: string | null } | null = null;
   let revealed: { aligned: Float64Array; error: number } | null = null;
   let handle: ReturnType<InverseSolver['start']> | null = null;
@@ -158,13 +158,10 @@ async function main(): Promise<void> {
       drums.get(id)?.renderer.dispose();
       drums.delete(id);
     }
-    // K = 3, moderate amplitude, size for f_1 around 100 to 200 Hz.
-    const rnd = mulberry32(seed++);
-    const params = [Math.log(0.75 + 0.2 * rnd())];
-    for (let k = 1; k <= 3; k++) params.push(((2 * rnd() - 1) * 0.25) / k, ((2 * rnd() - 1) * 0.25) / k);
-    const shape = SmoothShape.create(3, params);
+    const game = seed++;
+    const shape = SmoothShape.create(3, hiddenDrumParams(game));
     const outline = shape.outline(256);
-    hidden = { shape, outline, drum: null, t: null };
+    hidden = { game, shape, outline, drum: null, t: null };
     status.textContent = 'tuning a hidden drum...';
     const d = await install('mystery', outline);
     if (hidden?.outline !== outline) return;
@@ -177,19 +174,20 @@ async function main(): Promise<void> {
 
   const solve = () => {
     if (!hidden?.t || state.solving) return;
+    // The solver sees the spectrum only (and runs in its own worker); the answer panel is framed from it too.
     const t = hidden.t;
     revealed = null;
     revealBtn.disabled = true;
-    const rnd = mulberry32(seed * 7 + 1);
-    const init = nearCircle(t[0], 6, rnd);
+    const req = solveRequest(t, hidden.game);
+    const init = req.inits[0];
     const first = SmoothShape.create(6, init.kind === 'smooth' ? init.params : []).outline(256);
     answer = { prev: first, next: first, at: performance.now(), final: false, outline: first, drumId: null };
-    frame(panels[1], 0, 0, 1.3 * radiusOf(hidden.outline, [0, 0]));
+    frame(panels[1], 0, 0, answerViewRadius(t));
     const t0 = performance.now();
     state.solving = true;
     state.solve = { ms: 0, rms: NaN, events: 0, iterations: 0, frameIntervals: [], shapeError: null };
     solveBtn.disabled = true;
-    handle = solver.start({ target: t }, [init], (p: Progress) => {
+    handle = solver.start(req.options, req.inits, (p: Progress) => {
       if (!answer) return;
       answer.prev = currentOutline(performance.now());
       answer.next = p.outline;
@@ -289,7 +287,7 @@ async function main(): Promise<void> {
     document.getElementById('mystery-ctl')!.hidden = m !== 'mystery';
     document.getElementById('gww-ctl')!.hidden = m !== 'gww';
     if (m === 'gww') void startReplay();
-    else if (hidden) frame(panels[1], 0, 0, 1.3 * radiusOf(hidden.outline, [0, 0]));
+    else if (hidden?.t) frame(panels[1], 0, 0, answerViewRadius(hidden.t));
   };
   document.getElementById('m-mystery')!.onclick = () => setMode('mystery');
   document.getElementById('m-gww')!.onclick = () => setMode('gww');

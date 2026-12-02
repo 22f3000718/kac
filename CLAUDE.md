@@ -81,6 +81,7 @@ Full plan, milestones and acceptance tests: @docs/PLAN.md
     - Random targets 18/20 with 5 starts (2 matched spectra at 3-4%).
     - GWW from jittered A lands on A and from jittered B on B, with residual 1e-11 on the structured meshes.
     - Browser solve median 6.9 s.
-  - The smoke:mystery GWW step timed out once and did not reproduce in the two runs after it; the draw loop now records exceptions in window.__mystery.drawErrors.
+  - smoke:mystery: 10/10 consecutive passes (2026-12-02), no GWW timeout in 18 runs; slowest solve 8.87 s. The draw loop records exceptions in window.__mystery.drawErrors.
+  - Leak audit (2026-12-02): every search knows only the target eigenvalues and its start; coarse-phase defect correction uses the starting shape only (the coarseTarget option is gone, GWW included). tests/mysteryBlind.test.ts reruns a mystery solve from the spectrum alone and gets a bit-identical result.
 - [ ] M6 Claude layer (optional)
 - [ ] M7 Polish and deploy

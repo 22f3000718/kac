@@ -112,12 +112,40 @@ Searches (Levenberg-Marquardt, coarse ~800-vertex mesh then the live fine mesh; 
 |---|---|
 | Ellipses, aspect 1.2 to 2, 50 trials from a perturbed near-circle | 49/50 within 2% shape error (modulo rigid motion and reflection); median 0.71%; the miss: aspect 1.98, 16% |
 | Smooth random targets, K <= 4, 20 targets, 5 starts each | 18 succeed; 2 failures, both a matched spectrum (residual 4.5e-4) with shape error 3.4% and 4.2%; no local minima |
-| GWW, target spectrum of drum B, structured meshes (A and B exactly isospectral at the discrete level) | from jittered A: residual 9.1e-12, 0.0000% from A, 31.8% from B. From jittered B: residual 2.6e-13, 0.0005% from B |
-| GWW on independent mesher meshes, from jittered A | ~2,600 vertices: residual 1.1e-3 (exact A scores 4.3e-3), 1.88% from A. ~10,000 vertices: 3.2e-4 (exact A 1.2e-3), 0.41% from A |
+| Leak audit (tests/mysteryBlind.test.ts): a mystery solve rerun from the spectrum alone (JSON text, fresh module instances) | bit-identical outline, parameters, eigenvalues and residual (game 11: residual 5.1e-5, shape error 0.71%) |
 
-Conditioning of the GWW polygon fit at drum A (singular values of the residual Jacobian, rigid motions excluded):
-smallest / largest 7.6e-3 / 3.9 with 15 modes, 3.8e-2 / 4.5 with 20 modes. The GWW search uses 20 modes.
+GWW (tests/slow/gww.test.ts). Every search below is aimed at the spectrum of drum B (its first 20 eigenvalues).
+
+- Started near A (each corner moved 3 to 5% of an edge, 4.31% shape error from A), the search settles at A, not at B:
+  residual 2.8e-12, 0.0001% from A, 31.78% from B. A satisfies B's spectrum exactly, at the discrete level.
+- Control: started near B (5.89% off), it settles at B with residual 4.3e-11, 0.0001% from B.
+- These runs use the structured meshes, where transplantation makes A and B exactly isospectral as discrete problems.
+  The search mesh is the structured mesh of the unjittered start drum, mapped onto the moving polygon, so the run
+  knows which tiling it starts from. The target is B's spectrum at the polish resolution (structured mesh, leg 28).
+  The coarse phase corrects its target from the starting shape only, like every other search.
+- Blind version, on independent meshes from the mesher, from jittered A, target B's spectrum on a fine structured mesh
+  (leg 48):
+
+| Search mesh | Residual | Exact A on a mesh of the same size | Shape error vs A | vs B |
+|---|---|---|---|---|
+| ~2,600 vertices | 1.09e-3 | 4.28e-3 | 1.88% | 32.0% |
+| ~10,000 vertices | 3.15e-4 | 1.17e-3 | 0.41% | 31.7% |
+
+The search fits B's spectrum better than the exact A does on the same mesh, and its distance from A shrinks with the
+mesh, as a discretization error should.
+
+Why 20 modes for GWW: singular values of the residual Jacobian at drum A, rigid motions excluded. With 15 modes the
+smallest is 7.6e-3 against a largest of 3.9, so a residual of 2e-4 still allowed several percent of shape error (a run
+from jittered B stalled 3.3% from B). With 20 modes the smallest is 3.8e-2 against 4.5, five times better determined.
+The smooth searches use 15 modes for 13 parameters.
 
 Browser (npm run smoke:mystery, 58-63% CPU busy from other apps): five hidden drums solved in a median of 6.9 s
 (max 8.4 s), shape error after reveal 0.40% to 1.46%; the morph ran at the headless frame cap (145 fps) with at most
 two frames over 20 ms per solve.
+
+Reliability of npm run smoke:mystery, ten consecutive runs on 2026-12-02 (52-64% CPU busy from other apps): 10/10
+pass, and the GWW replay step never timed out. Eight earlier runs that day, made by mistake with different start
+seeds, also had no timeout, but one of their solves took 10.45 s (82 iterations), over the 10 s limit. Per hidden drum, solve
+times over the ten runs: 8.0-8.9 s, 6.6-8.0 s, 7.9-8.6 s, 6.7-7.4 s, 6.5-6.9 s (slowest 8.87 s, under the 10 s limit);
+shape errors after reveal 0.40%, 1.46%, 1.24%, 0.82%, 0.65%, identical in every run. 16 frames over 20 ms in 50
+solves. The single GWW timeout seen during M5 has not recurred in 18 runs.

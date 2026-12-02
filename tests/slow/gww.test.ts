@@ -8,20 +8,20 @@ import { shapeError } from '../../src/inverse/shapeError';
 import { gwwMesh, gwwPolygon } from '../../src/spectral/meshgen/gww';
 import { mulberry32 } from '../../src/spectral/rng';
 import { solveDrum } from '../../src/spectral/solve';
-import { gwwSearch, gwwTargets, jitterPolygon, searchFrom } from '../inverseTrials';
+import { gwwSearch, gwwTarget, jitterPolygon, searchFrom } from '../inverseTrials';
 
 const A = gwwPolygon('A');
 const B = gwwPolygon('B');
 
 describe('M5 GWW: polygon search for the spectrum of drum B', () => {
   it('from jittered A it lands on A, from jittered B on B (structured meshes, exact discrete isospectrality); recorded for replay', () => {
-    const targets = gwwTargets();
-    const replay: Record<string, unknown> = { target: Array.from(targets.fine.slice(0, 20)), A: Array.from(A), B: Array.from(B), runs: [] as unknown[] };
+    const target = gwwTarget();
+    const replay: Record<string, unknown> = { target: Array.from(target.slice(0, 20)), A: Array.from(A), B: Array.from(B), runs: [] as unknown[] };
     const rows: string[] = [];
     for (const [from, seed] of [['A', 4], ['B', 5]] as const) {
       const start = jitterPolygon(from === 'A' ? A : B, mulberry32(seed));
       const frames: { phase: string; iter: number; rms: number; polygon: number[] }[] = [];
-      const r = gwwSearch(from, start, targets, (p: Progress) => frames.push({ phase: p.phase, iter: p.iter, rms: p.rms, polygon: Array.from(p.outline, (x) => +x.toFixed(6)) }));
+      const r = gwwSearch(from, start, target, (p: Progress) => frames.push({ phase: p.phase, iter: p.iter, rms: p.rms, polygon: Array.from(p.outline, (x) => +x.toFixed(6)) }));
       const eA = shapeError(A, r.outline).error;
       const eB = shapeError(B, r.outline).error;
       const e0 = shapeError(from === 'A' ? A : B, Float64Array.from(start)).error;

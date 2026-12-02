@@ -3,7 +3,7 @@ import { nearCircle } from '../src/inverse/search';
 import { shapeError } from '../src/inverse/shapeError';
 import { gwwPolygon } from '../src/spectral/meshgen/gww';
 import { mulberry32 } from '../src/spectral/rng';
-import { gwwSearch, gwwTargets, jitterPolygon, randomEllipse, searchFrom } from './inverseTrials';
+import { gwwSearch, gwwTarget, jitterPolygon, randomEllipse, searchFrom } from './inverseTrials';
 
 // Quick versions of the M5 searches; the statistics run in tests/slow (npm run test:slow).
 describe('inverse problem: Levenberg-Marquardt on eigenvalues', () => {
@@ -18,8 +18,8 @@ describe('inverse problem: Levenberg-Marquardt on eigenvalues', () => {
   });
 
   it('GWW: from jittered A, the search for the spectrum of B lands on A', () => {
-    const targets = gwwTargets();
-    const r = gwwSearch('A', jitterPolygon(gwwPolygon('A'), mulberry32(4)), targets);
+    const target = gwwTarget();
+    const r = gwwSearch('A', jitterPolygon(gwwPolygon('A'), mulberry32(4)), target);
     const eA = shapeError(gwwPolygon('A'), r.outline).error;
     const eB = shapeError(gwwPolygon('B'), r.outline).error;
     console.log(`GWW from jittered A: rms ${r.rms.toExponential(2)}, shape error vs A ${(100 * eA).toFixed(4)}%, vs B ${(100 * eB).toFixed(1)}%, ${r.iterations} iterations, ${r.ms.toFixed(0)} ms`);

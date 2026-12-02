@@ -51,34 +51,21 @@ export function fiveStarts(t: Float64Array, rnd: Rnd, K = 6): InitialShape[] {
   return [0.02, 0.08, 0.08, 0.08, 0.08].map((a) => nearCircle(t[0], K, rnd, a));
 }
 
-// Every corner moved by 3 to 5% of its mean adjacent edge length, in a random direction.
-export function jitterPolygon(P: ArrayLike<number>, rnd: Rnd): number[] {
-  const n = P.length / 2;
-  const out = Array.from(P);
-  for (let j = 0; j < n; j++) {
-    const a = (j + 1) % n;
-    const b = (j + n - 1) % n;
-    const la = Math.hypot(P[2 * a] - P[2 * j], P[2 * a + 1] - P[2 * j + 1]);
-    const lb = Math.hypot(P[2 * b] - P[2 * j], P[2 * b + 1] - P[2 * j + 1]);
-    const amp = (0.03 + 0.02 * rnd()) * 0.5 * (la + lb);
-    const th = 2 * Math.PI * rnd();
-    out[2 * j] += amp * Math.cos(th);
-    out[2 * j + 1] += amp * Math.sin(th);
-  }
-  return out;
-}
+export { jitterPolygon } from '../src/inverse/starts';
 
-// GWW search from jittered drum `from`, target drum B. On the structured meshes the two drums are exactly isospectral
-// at the discrete level (shared reference mesh), so each phase fits B's spectrum at its own resolution.
+// GWW search from jittered drum `from` for the spectrum of drum B. The target is B's spectrum on its structured mesh
+// at the polish resolution; on those meshes A and B are exactly isospectral at the discrete level (shared reference
+// mesh). The search mesh is the structured mesh of the unjittered start drum, mapped onto the current polygon, so the
+// run knows which tiling it starts from; the blind version is the unstructured run in tests/slow/gww.test.ts.
 export const GWW_LEVELS = { coarse: 16, fine: 28 };
-export function gwwTargets(): { coarse: Float64Array; fine: Float64Array } {
-  return { coarse: solveDrum(gwwMesh('B', GWW_LEVELS.coarse), { nev: 24 }).values, fine: solveDrum(gwwMesh('B', GWW_LEVELS.fine), { nev: 24 }).values };
+export function gwwTarget(): Float64Array {
+  return solveDrum(gwwMesh('B', GWW_LEVELS.fine), { nev: 24 }).values;
 }
 
-export function gwwSearch(from: GwwDrum, start: number[], targets: { coarse: Float64Array; fine: Float64Array }, onProgress?: (p: Progress) => void): SearchResult {
+export function gwwSearch(from: GwwDrum, start: number[], target: Float64Array, onProgress?: (p: Progress) => void): SearchResult {
   const P = Array.from(gwwPolygon(from));
   return searchFrom(
-    { target: targets.fine, coarseTarget: targets.coarse, nModes: 20 },
+    { target, nModes: 20 },
     { kind: 'polygon', polygon: start, sharpCorners: 'ear', meshes: { polygon: P, coarse: gwwMesh(from, GWW_LEVELS.coarse), fine: gwwMesh(from, GWW_LEVELS.fine) } },
     onProgress,
   );

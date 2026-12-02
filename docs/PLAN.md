@@ -89,11 +89,13 @@ Decisions taken in M5:
 - **Coarse phase.**
   - Mode continuation: 4 modes, then 8, then all.
   - Defect correction: the coarse target is t_n λ_coarse/λ_fine, measured once on the starting shape. Without it the coarse search bends the shape to absorb its own discretization error (GWW corners moved by 0.13 to 0.2).
+  - Inputs of every search: the target eigenvalues t_n and the start; the correction is computed from the starting shape and t_n only (src/inverse/search.ts, correctCoarseTarget). There is no option to pass anything else about the drum to find. The mystery page sends the solver worker the spectrum and a start built from it (src/mystery/request.ts), and frames the answer panel from the spectrum. tests/mysteryBlind.test.ts reruns a mystery solve from the spectrum alone, as JSON text in fresh module instances, and gets a bit-identical result.
 - **Mode counts.** The smooth fit uses 15 modes (13 parameters).
 - **GWW demonstration.**
   - It uses 20 modes. With 15, the smallest non-rigid singular value of the Jacobian at drum A is 7.6e-3 against a largest of 3.9, so a residual of 2e-4 allowed several percent of shape error; with 20 it is 3.8e-2.
-  - It runs on the structured GWW meshes, where the two drums are exactly isospectral at the discrete level, with B's spectrum computed at each phase's resolution. The search then converges to A or B with a residual near 1e-11.
-  - The same search on independent unstructured meshes is reported alongside, at the discretization level.
+  - It runs on the structured GWW meshes, where the two drums are exactly isospectral at the discrete level. The target is B's spectrum on its structured mesh at the polish resolution; the coarse phase uses the same defect correction as every search. The search then converges to A or B with a residual near 1e-11.
+  - What the structured run knows: its start (A or B with jittered corners, by design) and the structured mesh of the unjittered start drum, mapped onto the moving polygon. It shows that A satisfies B's spectrum exactly; it does not discover A blind.
+  - The blind version runs on independent mesher meshes, with no knowledge of A or B beyond the jittered start, and reaches the discretization level (1.88% from A at 2.6k vertices, 0.41% at 10k).
 
 ### M6 Claude layer (optional)
 The app must work fully without an API key. Claude's job is the reasoning around the search, not the search itself:
