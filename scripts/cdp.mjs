@@ -1,25 +1,33 @@
-// Starts the Vite dev server (or, with { preview: true }, a static server for the production build in dist/) and
-// the installed Chrome (headless, throwaway profile, no download), opens a page and returns a Chrome DevTools
-// Protocol client for it. Uses Node's built-in WebSocket.
+// Serves the production build (built once per process into dist/, then a static preview server), or with KAC_DEV=1
+// the Vite dev server, starts the installed Chrome (headless, throwaway profile, no download), opens a page and
+// returns a Chrome DevTools Protocol client for it. Uses Node's built-in WebSocket.
 import { spawn } from 'node:child_process';
 import { existsSync, mkdirSync, readFileSync, rmSync } from 'node:fs';
 import { join } from 'node:path';
 import { setTimeout as sleep } from 'node:timers/promises';
 import { fileURLToPath } from 'node:url';
-import { createServer, preview } from 'vite';
+import { build, createServer, preview } from 'vite';
 
 export { sleep };
 
 const root = fileURLToPath(new URL('..', import.meta.url));
 
-export async function openPage(path, chromeFlags = [], { preview: usePreview = false } = {}) {
+let built = null;
+export function ensureBuild() {
+  built ??= build({ root, logLevel: 'warn' });
+  return built;
+}
+
+// baseUrl: open the page from a server the caller runs instead.
+export async function openPage(path, chromeFlags = [], { preview: usePreview = !process.env.KAC_DEV, baseUrl = null } = {}) {
+  if (usePreview && !baseUrl) await ensureBuild();
   const chrome =
     process.env.CHROME_PATH ??
     ['C:/Program Files/Google/Chrome/Application/chrome.exe', 'C:/Program Files (x86)/Google/Chrome/Application/chrome.exe', '/usr/bin/google-chrome', '/Applications/Google Chrome.app/Contents/MacOS/Google Chrome'].find(existsSync);
   if (!chrome) throw new Error('Chrome not found; set CHROME_PATH');
 
-  const server = usePreview ? await preview({ root, logLevel: 'error', preview: { port: 0, strictPort: false } }) : await createServer({ root, logLevel: 'error', server: { port: 0, strictPort: false } });
-  if (!usePreview) await server.listen();
+  const server = baseUrl ? { resolvedUrls: { local: [baseUrl] }, close: async () => {} } : usePreview ? await preview({ root, logLevel: 'error', preview: { port: 0, strictPort: false } }) : await createServer({ root, logLevel: 'error', server: { port: 0, strictPort: false } });
+  if (!usePreview && !baseUrl) await server.listen();
   const url = `${server.resolvedUrls.local[0]}${path}`;
   const profile = join(root, 'node_modules', '.cache', 'chrome-cdp-profile');
   rmSync(profile, { recursive: true, force: true, maxRetries: 20, retryDelay: 250 });

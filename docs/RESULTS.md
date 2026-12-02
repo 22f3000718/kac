@@ -242,3 +242,42 @@ Browser (headless Chrome on this laptop):
   main-thread fetch by the stub, a worker fetch in the request log.
 - tests/noNetwork.test.ts: no network API in the source, no Anthropic package in package.json or the lockfile, and the
   27 files of a fresh production build contain neither Anthropic code nor a network API.
+
+## M7 The app (index.html), production build
+
+Browser checks run against the production build served with the deployment's headers, Content-Security-Policy
+included (headless Chrome on this laptop). From the last full run (2026-12-02):
+
+| Check | Result |
+|---|---|
+| npm run smoke:app | first screen "Draw a closed shape"; a drawn drum playable 177 ms after the stroke, fine mesh 420 ms; the first tap rings it and the view tilts; taps land through the tilted camera; presets; GWW pair "Several distinct drums fit"; decoy "One drum fits"; both isospectral drums ring; touch drawing at 375 px, no horizontal overflow in any mode; reduced motion tilts at once; without WebGL the fallback message shows. Investigation time: see below (the 12 s gate failed on this run) |
+| npm run check:network | 9 page runs (the app twice, one a full session: draw, investigate, candidates, isospectral), all requests to the page's own origin, 0 blocked API calls, workers watched; both negative controls caught |
+| npm run check:visual | GPU against CPU 9.1e-7; nodal pixels within 0.75 px, modes 1-10; rim within 0.71 px |
+| smoke:visual / smoke:audio / smoke:draw | 145 fps headless; tap to sound median 16.6 / 17.1 / 16.7 ms; drawn drum playable median 105 ms, fine swap 322 ms |
+| smoke:mystery / smoke:investigator | solves median 7.75 s (max 7.92 s); investigator verdicts correct |
+| npm run bench:browser | M1 gate: 3k-vertex disk, 40 modes, median 276 ms |
+
+Full investigation in the app (three 20-mode searches in parallel, mystery drum #1 unless noted), against the 12 s
+target:
+
+| Run | Time | CPU busy from other apps before it started |
+|---|---|---|
+| first app smoke, before the 60 fps rendering cap | 14.1 s | not recorded |
+| a different drum, after the cap | 11.1 s | not recorded |
+| three runs, drum #1 | 11.8 s, 12.4 s, 12.5 s | not recorded |
+| smoke:app under the deployment CSP | 12.0 s | 44% |
+| full verification run | 14.1 s | 63% |
+
+The target is met in some runs, not reliably. Each search takes about 6.7 s alone in Node: 4 s of it is the fine
+polish, 20 iterations of about 130 ms. Three at once on 4 physical cores, with other apps busy, take 11 to 14 s. The
+search was not changed to make it faster: that would change results recorded after the held-out run.
+
+First load (npm run first-load: dist/ served with gzip and the deployment headers, empty cache):
+- The first screen transfers 13 files, 62.2 kB gzipped: HTML, CSS, the app modules and the drawing worker.
+- First frame at 0.65 to 0.73 s unthrottled (median 0.69 s), 0.78 s on Slow 4G (150 ms round trip, 1.6 Mbps).
+- Most of it is shader compilation and module evaluation; the HTML arrives in 5 ms (166 ms throttled).
+- The whole app (all three modes, their workers, the audio worklet) is 236 kB raw, 87.3 kB gzipped. The share image
+  public/og.png (158 kB) is fetched only by link previews.
+
+Share image (npm run og): drums A and B at the same eigenvalue, mode 8, λ = 46.301898 on both structured meshes
+(leg 40), rendered from the P1 eigenfunctions.

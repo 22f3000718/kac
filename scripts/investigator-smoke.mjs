@@ -6,7 +6,7 @@ import { join } from 'node:path';
 import { openPage, sleep } from './cdp.mjs';
 
 const shots = process.argv[2];
-const page = await openPage('mystery.html?seed=1&order=1', ['--autoplay-policy=no-user-gesture-required', '--window-size=1500,1000', '--ignore-gpu-blocklist']);
+const page = await openPage('dev/mystery.html?seed=1&order=1', ['--autoplay-policy=no-user-gesture-required', '--window-size=1500,1000', '--ignore-gpu-blocklist']);
 let ok = true;
 const check = (cond, what) => {
   console.log(`${cond ? 'ok  ' : 'FAIL'} ${what}`);

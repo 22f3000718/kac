@@ -10,7 +10,8 @@ import { shapeError } from '../inverse/shapeError';
 import { SmoothShape } from '../inverse/smoothShape';
 import { checkCandidates, decoyRectangle, investigateSpectrum, lineup, VERDICT_TEXT, type InvestigationEvent, type InvestigatorEnv, type Verdict } from '../investigator/investigate';
 import { InvestigatorPanel } from '../investigator/panel';
-import { REFERENCE_SEED } from '../investigator/reference';
+import { REFERENCE_SEED, SCORING_SEED } from '../investigator/reference';
+import { poolSize, SearchPool, SpectrumPool } from '../app/pools';
 import { DrumRenderer, prepareRenderer } from '../render/drumRenderer';
 import { ortho, type Mat4 } from '../render/gl';
 import { MAX_MODE_TEXELS } from '../render/shaders';
@@ -142,17 +143,9 @@ async function main(): Promise<void> {
 
   // ---- Drums ----
   const drums = new Map<string, Installed>();
-  // DrumJobs cancels a running fine job when another starts; investigator solves go through this chain one at a time.
-  let chain: Promise<unknown> = Promise.resolve();
-  const solveFine = (polygon: Float64Array, corners: 'clip' | 'ear'): Promise<DrumJobResult & { ok: true }> => {
-    const p = chain.then(async () => {
-      const r = await jobs.run('fine', polygon, 40, 1, corners);
-      if (!r.ok) throw new Error(`could not mesh: ${r.detail}`);
-      return r;
-    });
-    chain = p.catch(() => undefined);
-    return p;
-  };
+  // The investigator's searches and scoring solves run in their own worker pools, several at once.
+  const searches = new SearchPool(poolSize(3));
+  const spectra = new SpectrumPool(poolSize(3));
   const installResult = (id: string, r: DrumJobResult & { ok: true }): Installed => {
     const mesh = { vertices: r.vertices, triangles: r.triangles };
     const data = makeDrumData(r.values, r.modes, r.nVertices);
@@ -203,6 +196,8 @@ async function main(): Promise<void> {
   const resetAnswer = () => {
     run++;
     handle?.cancel();
+    searches.cancelAll();
+    spectra.cancelAll();
     state.solving = false;
     state.solve = null;
     answer = null;
@@ -319,11 +314,10 @@ async function main(): Promise<void> {
   const env = (gen: number): InvestigatorEnv => ({
     search: (options, inits, onProgress) => {
       if (gen !== run) return Promise.reject(new Error('cancelled'));
-      handle = solver.start(options, inits, onProgress);
-      return handle.done.then((r) => r.best);
+      return searches.run(options, inits, onProgress);
     },
     spectrum: async (o, corners) => {
-      const r = await solveFine(o, corners);
+      const r = await spectra.solve(o, corners, SCORING_SEED);
       results.set(o, r);
       return r.values;
     },
@@ -362,10 +356,11 @@ async function main(): Promise<void> {
             if (e.index === 0) panel.section('Searches');
             panel.searchStart(`S${e.index + 1}`, e.start);
             if (answer) answer.final = true;
-            status.textContent = `search ${e.index + 1} of 3`;
+            status.textContent = 'three searches running';
           } else if (e.type === 'progress') {
             panel.searchProgress(`S${e.index + 1}`, e.progress);
-            morph(e.progress.outline, `S${e.index + 1}: ${e.progress.phase} mesh, iteration ${e.progress.iter}`);
+            // This page morphs S1 only; the app draws all three.
+            if (e.index === 0) morph(e.progress.outline, `S1: ${e.progress.phase} mesh, iteration ${e.progress.iter}`);
           } else if (e.type === 'search-done') {
             panel.searchDone(e.run);
             state.investigation!.fits.push(e.run.fits);
@@ -455,7 +450,7 @@ async function main(): Promise<void> {
   };
   const replayPolygon = (i: number, now: number): { poly: Float64Array; frame: GwwReplay['runs'][0]['frames'][0] | null; done: boolean } => {
     const r = replay.runs[i];
-    const f = (now - gwwStart) / FRAME_MS;
+    const f = Math.max(0, (now - gwwStart) / FRAME_MS);
     const seq = [{ phase: 'start', iter: 0, rms: NaN, polygon: r.start }, ...r.frames];
     const k = Math.floor(f);
     if (k >= seq.length - 1) return { poly: Float64Array.from(r.final), frame: seq[seq.length - 1], done: true };

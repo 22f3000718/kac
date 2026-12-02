@@ -3,7 +3,7 @@
 // Usage: npm run smoke:audio
 import { openPage, sleep } from './cdp.mjs';
 
-const page = await openPage('audio.html', ['--autoplay-policy=no-user-gesture-required', '--window-size=1400,1000']);
+const page = await openPage('dev/audio.html', ['--autoplay-policy=no-user-gesture-required', '--window-size=1400,1000']);
 try {
   await page.waitFor('window.__audio.ready || window.__audio.error');
   const err = await page.evaluate('window.__audio.error');

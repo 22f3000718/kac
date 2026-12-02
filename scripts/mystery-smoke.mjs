@@ -22,7 +22,7 @@ async function cpuBusy(ms = 1000) {
   return busy / total;
 }
 
-const page = await openPage('mystery.html?seed=11', ['--autoplay-policy=no-user-gesture-required', '--window-size=1400,1000', '--ignore-gpu-blocklist']);
+const page = await openPage('dev/mystery.html?seed=11', ['--autoplay-policy=no-user-gesture-required', '--window-size=1400,1000', '--ignore-gpu-blocklist']);
 try {
   await page.waitFor('window.__mystery.ready || window.__mystery.error');
   const err = await page.evaluate('window.__mystery.error');

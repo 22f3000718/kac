@@ -4,12 +4,7 @@
 // mystery page's GWW replay, a candidate check and an investigation). The browser's own request log is checked too:
 // any Fetch, XHR, WebSocket, EventSource or Ping request, or any request to another origin, fails the check.
 // Usage: npm run check:network
-import { fileURLToPath } from 'node:url';
-import { build } from 'vite';
 import { openPage, sleep } from './cdp.mjs';
-
-const root = fileURLToPath(new URL('..', import.meta.url));
-await build({ root, logLevel: 'warn' });
 
 const STUB = `(() => {
   const calls = [];
@@ -26,12 +21,40 @@ const FORBIDDEN_TYPES = new Set(['Fetch', 'XHR', 'WebSocket', 'EventSource', 'Pi
 
 const pages = [
   { path: 'index.html', ready: 'document.readyState === "complete"', control: true },
-  { path: 'bench.html', ready: 'window.__bench', timeout: 180_000 },
-  { path: 'audio.html', ready: 'window.__audio && (window.__audio.ready || window.__audio.error)' },
-  { path: 'glcheck.html', ready: 'window.__glcheck && window.__glcheck.done', timeout: 180_000 },
-  { path: 'visual.html', ready: 'window.__visual && (window.__visual.ready || window.__visual.error)' },
   {
-    path: 'draw.html',
+    // The app: a drawn drum, a full investigation, a candidate check and the isospectral drums.
+    path: 'index.html?seed=1&order=1',
+    ready: 'window.__app && (window.__app.ready || window.__app.error)',
+    act: async (page) => {
+      const click = (sel) => page.evaluate(`document.querySelector(${JSON.stringify(sel)}).click()`);
+      const rect = await page.evaluate(`(() => { const r = document.getElementById('gl').getBoundingClientRect(); return { x: r.left, y: r.top, w: r.width, h: r.height }; })()`);
+      const mouse = (type, x, y) => page.call('Input.dispatchMouseEvent', { type, x, y, button: 'left', clickCount: 1, ...(type === 'mouseMoved' ? { buttons: 1 } : {}) });
+      const cx = rect.x + rect.w / 2, cy = rect.y + rect.h / 2;
+      await mouse('mouseMoved', cx + 150, cy);
+      await mouse('mousePressed', cx + 150, cy);
+      for (let i = 1; i <= 64; i++) await mouse('mouseMoved', cx + 150 * Math.cos((2 * Math.PI * i) / 64), cy + 120 * Math.sin((2 * Math.PI * i) / 64));
+      await mouse('mouseReleased', cx + 150, cy);
+      await page.waitFor('window.__app.draw.level === "fine"', 30_000);
+      await mouse('mousePressed', cx, cy);
+      await mouse('mouseReleased', cx, cy);
+      await click('[data-mode="hear"]');
+      await page.waitFor('window.__app.hear.hiddenReady', 60_000);
+      await click('#investigate');
+      await sleep(300);
+      await page.waitFor('window.__app.hear.investigation && window.__app.hear.investigation.done', 240_000);
+      await click('#cand-gww');
+      await sleep(300);
+      await page.waitFor('window.__app.hear.investigation.kind === "gww" && window.__app.hear.investigation.done', 120_000);
+      await click('[data-mode="iso"]');
+      await page.waitFor('window.__app.iso.done', 60_000);
+    },
+  },
+  { path: 'dev/bench.html', ready: 'window.__bench', timeout: 180_000 },
+  { path: 'dev/audio.html', ready: 'window.__audio && (window.__audio.ready || window.__audio.error)' },
+  { path: 'dev/glcheck.html', ready: 'window.__glcheck && window.__glcheck.done', timeout: 180_000 },
+  { path: 'dev/visual.html', ready: 'window.__visual && (window.__visual.ready || window.__visual.error)' },
+  {
+    path: 'dev/draw.html',
     ready: 'window.__draw && (window.__draw.ready || window.__draw.error)',
     act: async (page) => {
       const rect = await page.evaluate(`(() => { const r = document.getElementById('gl').getBoundingClientRect(); return { x: r.left, y: r.top, w: r.width, h: r.height }; })()`);
@@ -47,7 +70,7 @@ const pages = [
     },
   },
   {
-    path: 'mystery.html?seed=1&order=1',
+    path: 'dev/mystery.html?seed=1&order=1',
     ready: 'window.__mystery && (window.__mystery.hiddenReady || window.__mystery.error)',
     timeout: 60_000,
     act: async (page) => {
@@ -88,12 +111,15 @@ for (const p of pages) {
     });
     await page.call('Target.setAutoAttach', { autoAttach: true, waitForDebuggerOnStart: true, flatten: true });
     await page.call('Page.addScriptToEvaluateOnNewDocument', { source: STUB });
+    // Pages are served with the deployment's Content-Security-Policy (connect-src 'none'), which would itself stop a
+    // control fetch; the control page bypasses it so the controls test this check's own instrumentation.
+    if (p.control) await page.call('Page.setBypassCSP', { enabled: true });
     await page.call('Page.reload', { ignoreCache: true });
     await sleep(300);
     await page.waitFor(p.ready, p.timeout ?? 60_000);
     if (p.act) await p.act(page);
     const blocked = await page.evaluate('window.__netBlocked ? window.__netBlocked.slice() : null');
-    const pageErr = await page.evaluate('(window.__mystery && window.__mystery.error) || (window.__draw && window.__draw.error) || (window.__visual && window.__visual.error) || (window.__audio && window.__audio.error) || ""');
+    const pageErr = await page.evaluate('(window.__app && window.__app.error) || (window.__app && window.__app.drawErrors && window.__app.drawErrors[0]) || (window.__mystery && window.__mystery.error) || (window.__draw && window.__draw.error) || (window.__visual && window.__visual.error) || (window.__audio && window.__audio.error) || ""');
     const bad = requests.filter((r) => FORBIDDEN_TYPES.has(r.type) || !(r.url.startsWith(origin) || r.url.startsWith('data:') || r.url.startsWith('blob:')));
     const types = {};
     for (const r of requests) types[r.type] = (types[r.type] ?? 0) + 1;

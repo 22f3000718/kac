@@ -18,7 +18,10 @@
     "test:slow": "node scripts/vitest.mjs --slow run",
     "smoke:mystery": "node scripts/mystery-smoke.mjs",
     "check:network": "node scripts/network-check.mjs",
-    "smoke:investigator": "node scripts/investigator-smoke.mjs"
+    "smoke:investigator": "node scripts/investigator-smoke.mjs",
+    "smoke:app": "node scripts/app-smoke.mjs",
+    "og": "node scripts/og-image.mjs",
+    "first-load": "node scripts/first-load.mjs"
   },
   "devDependencies": {
     "@types/node": "^26.6.11",

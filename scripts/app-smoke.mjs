@@ -1,0 +1,191 @@
+// The app (index.html, production build) in headless Chrome: first load, Draw (stroke, first tap rings, tilt, tap in
+// the tilted view, presets), Hear the shape (a full investigation against the 12 s target, reveal, both candidate
+// checks), The isospectral drums (replay, both drums tapped), a 375 px phone viewport with touch drawing, reduced
+// motion, and the fallback page with WebGL switched off.
+// Usage: npm run smoke:app [-- screenshot-dir]
+import { writeFileSync } from 'node:fs';
+import { cpus } from 'node:os';
+import { join } from 'node:path';
+import { openPage, sleep } from './cdp.mjs';
+
+const shots = process.argv[2];
+const TARGET_MS = 12_000;
+let ok = true;
+// Share of CPU time other processes used over one second (this machine runs other apps).
+async function cpuBusy() {
+  const tot = (o) => o.times.user + o.times.nice + o.times.sys + o.times.irq + o.times.idle;
+  const a = cpus();
+  await sleep(1000);
+  const b = cpus();
+  let busy = 0, all = 0;
+  for (let i = 0; i < a.length; i++) {
+    all += tot(b[i]) - tot(a[i]);
+    busy += tot(b[i]) - tot(a[i]) - (b[i].times.idle - a[i].times.idle);
+  }
+  return busy / all;
+}
+const check = (cond, what) => {
+  console.log(`${cond ? 'ok  ' : 'FAIL'} ${what}`);
+  ok &&= !!cond;
+};
+
+async function helpers(page) {
+  const shot = async (name) => shots && writeFileSync(join(shots, name), Buffer.from((await page.call('Page.captureScreenshot', { format: 'png' })).data, 'base64'));
+  const rect = async () => page.evaluate(`(() => { const r = document.getElementById('gl').getBoundingClientRect(); return { x: r.left, y: r.top, w: r.width, h: r.height }; })()`);
+  const mouse = (type, x, y) => page.call('Input.dispatchMouseEvent', { type, x, y, button: 'left', clickCount: 1, ...(type === 'mouseMoved' ? { buttons: 1 } : {}) });
+  const tap = async (x, y) => {
+    await mouse('mouseMoved', x, y);
+    await mouse('mousePressed', x, y);
+    await mouse('mouseReleased', x, y);
+  };
+  const stroke = async (pts) => {
+    await mouse('mouseMoved', pts[0], pts[1]);
+    await mouse('mousePressed', pts[0], pts[1]);
+    for (let i = 2; i < pts.length; i += 2) await mouse('mouseMoved', pts[i], pts[i + 1]);
+    await mouse('mouseReleased', pts[pts.length - 2], pts[pts.length - 1]);
+  };
+  const circle = (cx, cy, rx, ry, n = 64) => Array.from({ length: 2 * (n + 1) }, (_, k) => (k & 1 ? cy + ry * Math.sin((2 * Math.PI * (k >> 1)) / n) : cx + rx * Math.cos((2 * Math.PI * (k >> 1)) / n)));
+  const click = (sel) => page.evaluate(`document.querySelector(${JSON.stringify(sel)}).click()`);
+  const app = (expr) => page.evaluate(`window.__app.${expr}`);
+  return { shot, rect, tap, stroke, circle, click, app, mouse };
+}
+
+// ---- Desktop ----
+{
+  const t0 = Date.now();
+  const page = await openPage('index.html?seed=1&order=1', ['--autoplay-policy=no-user-gesture-required', '--window-size=1440,900', '--ignore-gpu-blocklist']);
+  try {
+    const h = await helpers(page);
+    await page.waitFor('window.__app && (window.__app.ready || window.__app.error)', 30_000);
+    const readyMs = Date.now() - t0;
+    check(!(await h.app('error')), `app ready ${readyMs} ms after launch (Chrome start included)`);
+    const hint = await page.evaluate("document.getElementById('hint').textContent");
+    check(hint.startsWith('Draw a closed shape'), `first screen: "${hint.split('with')[0]}"`);
+    await h.shot('app-first.png');
+
+    // Draw: a closed stroke becomes a drum; the first tap rings it and tilts the view.
+    const r = await h.rect();
+    await h.stroke(h.circle(r.x + r.w / 2, r.y + r.h / 2, 170, 130));
+    await page.waitFor('window.__app.draw.level === "fine"', 30_000);
+    const run = (await h.app('draw.runs')).at(-1);
+    check(run.outcome === 'drum', `drawn drum: playable ${run.coarseMs?.toFixed(0)} ms after the stroke, fine mesh ${run.fineMs?.toFixed(0)} ms`);
+    const sent0 = await page.evaluate('window.__app.sound.sent');
+    await h.tap(r.x + r.w / 2 + 40, r.y + r.h / 2 + 20);
+    await page.waitFor('window.__app.draw.tilted', 5000);
+    check((await page.evaluate('window.__app.sound.sent')) === sent0 + 1, 'the first tap strikes the drum and the view tilts');
+    await sleep(300);
+    // Tap through the tilted camera: the drum's centre is still where it was drawn, now seen at an angle.
+    const before = await page.evaluate('window.__app.sound.sent');
+    await h.tap(r.x + r.w / 2, r.y + r.h / 2);
+    check((await page.evaluate('window.__app.sound.sent')) === before + 1, 'a tap in the tilted view hits the drum');
+    await sleep(400);
+    await h.shot('app-draw-tilted.png');
+    await h.click('[data-preset="guitar"]');
+    await page.waitFor('window.__app.draw.level === "fine" && window.__app.draw.drum !== ' + JSON.stringify(await h.app('draw.drum')), 30_000);
+    check(true, 'guitar preset becomes a drum');
+
+    // Hear the shape: a full investigation, timed.
+    await h.click('[data-mode="hear"]');
+    await page.waitFor('window.__app.hear.hiddenReady', 60_000);
+    const rh = await h.rect();
+    for (let i = 0; i < 3; i++) await h.tap(rh.x + rh.w * (0.2 + 0.05 * i), rh.y + rh.h * 0.5);
+    const load = await cpuBusy();
+    await h.click('#investigate');
+    await sleep(3000);
+    await h.shot('app-hear-searching.png');
+    await page.waitFor('window.__app.hear.investigation && window.__app.hear.investigation.kind === "mystery" && window.__app.hear.investigation.done', 240_000);
+    const inv = await h.app('hear.investigation');
+    check(inv.verdict && !inv.error, `investigation: ${inv.verdict}, searches fitting ${JSON.stringify(inv.fits)}`);
+    check(inv.ms < TARGET_MS, `investigation time ${(inv.ms / 1000).toFixed(1)} s (target ${TARGET_MS / 1000} s, ${await page.evaluate('navigator.hardwareConcurrency')} logical cores, ${(100 * load).toFixed(0)}% CPU busy before it started)`);
+    await h.click('#reveal');
+    await sleep(500);
+    check(!(await page.evaluate("document.getElementById('side').innerText")).includes('after reveal'), 'reveal shows the true area and perimeter');
+    await h.tap(rh.x + rh.w * 0.75, rh.y + rh.h * 0.5);
+    await h.shot('app-hear-reveal.png');
+    await h.click('#cand-gww');
+    await sleep(300);
+    await page.waitFor('window.__app.hear.investigation.kind === "gww" && window.__app.hear.investigation.done', 120_000);
+    const g = await h.app('hear.investigation');
+    check(g.verdict === 'several' && g.fits.every(Boolean), `candidates, GWW pair: ${g.verdict} ${JSON.stringify(g.fits)}`);
+    await h.shot('app-hear-gww.png');
+    await h.click('#cand-decoy');
+    await sleep(300);
+    await page.waitFor('window.__app.hear.investigation.kind === "decoy" && window.__app.hear.investigation.done', 120_000);
+    const d = await h.app('hear.investigation');
+    check(d.verdict === 'one' && d.fits.filter(Boolean).length === 1, `candidates, decoy: ${d.verdict} ${JSON.stringify(d.fits)}`);
+
+    // The isospectral drums.
+    await h.click('[data-mode="iso"]');
+    await page.waitFor('window.__app.iso.done', 60_000);
+    const ri = await h.rect();
+    const s1 = await page.evaluate('window.__app.sound.sent');
+    await h.tap(ri.x + ri.w * 0.25, ri.y + ri.h * 0.5);
+    await h.tap(ri.x + ri.w * 0.75, ri.y + ri.h * 0.5);
+    check((await page.evaluate('window.__app.sound.sent')) === s1 + 2, 'isospectral drums: both drums ring when tapped');
+    await sleep(600);
+    await h.shot('app-iso.png');
+
+    await sleep(800);
+    const st = await page.evaluate('({ errors: window.__app.drawErrors, sent: window.__app.sound.sent, acked: window.__app.sound.taps.length })');
+    check(st.errors.length === 0, `draw loop errors: ${st.errors.length}${st.errors.length ? ` (${st.errors[0]})` : ''}`);
+    check(st.sent === st.acked, `strikes ${st.sent} sent, ${st.acked} acknowledged by the synthesizer`);
+  } finally {
+    await page.close();
+  }
+}
+
+// ---- Phone: 375 px, touch, reduced motion ----
+{
+  const page = await openPage('index.html', ['--autoplay-policy=no-user-gesture-required', '--window-size=375,812', '--ignore-gpu-blocklist']);
+  try {
+    const h = await helpers(page);
+    await page.call('Emulation.setDeviceMetricsOverride', { width: 375, height: 812, deviceScaleFactor: 2, mobile: true });
+    await page.call('Emulation.setTouchEmulationEnabled', { enabled: true, maxTouchPoints: 5 });
+    await page.call('Emulation.setEmulatedMedia', { features: [{ name: 'prefers-reduced-motion', value: 'reduce' }] });
+    await page.call('Page.reload');
+    await sleep(500);
+    await page.waitFor('window.__app && window.__app.ready', 30_000);
+    const r = await h.rect();
+    const touch = (type, x, y) => page.call('Input.dispatchTouchEvent', { type, touchPoints: type === 'touchEnd' ? [] : [{ x, y }] });
+    const pts = h.circle(r.x + r.w / 2, r.y + r.h / 2, 120, 140);
+    await touch('touchStart', pts[0], pts[1]);
+    for (let i = 2; i < pts.length; i += 2) await touch('touchMove', pts[i], pts[i + 1]);
+    await touch('touchEnd');
+    await page.waitFor('window.__app.draw.drum !== ""', 30_000);
+    check(true, 'touch: a finger-drawn shape becomes a drum');
+    await touch('touchStart', r.x + r.w / 2, r.y + r.h / 2);
+    await touch('touchEnd');
+    await sleep(50);
+    check(await h.app('draw.tilted'), 'reduced motion: the view tilts at once, no camera animation');
+    for (const m of ['draw', 'hear', 'iso']) {
+      await h.click(`[data-mode="${m}"]`);
+      await sleep(400);
+      const over = await page.evaluate('document.documentElement.scrollWidth - document.documentElement.clientWidth');
+      check(over <= 0, `375 px, ${m}: no horizontal overflow`);
+      if (m === 'hear') {
+        await page.waitFor('window.__app.hear.hiddenReady', 60_000);
+        await h.shot('app-phone-hear.png');
+      }
+    }
+    await h.click('[data-mode="draw"]');
+    await sleep(300);
+    await h.shot('app-phone-draw.png');
+  } finally {
+    await page.close();
+  }
+}
+
+// ---- No WebGL: a clear message, not a blank page ----
+{
+  const page = await openPage('index.html', ['--disable-3d-apis', '--disable-webgl']);
+  try {
+    await page.waitFor('window.__app && window.__app.error', 20_000);
+    const vis = await page.evaluate("(() => { const f = document.getElementById('fallback'); return !f.hidden && f.innerText.length > 40 ? f.innerText.split('\\n')[0] : ''; })()");
+    check(!!vis, `without WebGL: fallback shown ("${vis}")`);
+  } finally {
+    await page.close();
+  }
+}
+
+console.log(ok ? 'SMOKE PASS' : 'SMOKE FAIL');
+process.exitCode = ok ? 0 : 1;

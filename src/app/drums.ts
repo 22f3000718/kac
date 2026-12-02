@@ -1,0 +1,107 @@
+import { makeDrumData, modeFrequency, type DrumData } from '../audio/dsp/modal';
+import type { DrumJobDone } from '../draw/protocol';
+import { inradius, signedArea } from '../geom/polygon';
+import { PointLocator } from '../geom/locator';
+import { DrumRenderer } from '../render/drumRenderer';
+import type { Mat4 } from '../render/gl';
+import { MAX_MODE_TEXELS } from '../render/shaders';
+import type { Mesh } from '../spectral/mesh';
+import { pick, type Rect } from './camera';
+import type { Sound } from './sound';
+
+const NC = 4 * MAX_MODE_TEXELS;
+
+export interface Drum {
+  id: string;
+  mesh: Mesh;
+  data: DrumData;
+  renderer: DrumRenderer;
+  locator: PointLocator;
+  f1: number;
+  disp: Float32Array;
+  field: Float32Array;
+  center: [number, number]; // inradius centre: a point well inside, for programmatic strikes
+  size: number; // inradius
+  phiRms: number; // rms of a normalized mode (int phi^2 = 1) over the drum: 1 / sqrt(area)
+  peak: number; // loudest level of the current ring, for the height and colour scale
+}
+
+// Drums on screen, shared by the modes: install from a solve, draw into a rect with any camera, strike by pointer.
+export class Drums {
+  readonly map = new Map<string, Drum>();
+  constructor(
+    private readonly gl: WebGL2RenderingContext,
+    private readonly sound: Sound,
+  ) {}
+
+  install(id: string, r: Pick<DrumJobDone, 'vertices' | 'triangles' | 'values' | 'modes' | 'nVertices'>, outline: ArrayLike<number>, data?: DrumData): Drum {
+    const mesh = { vertices: r.vertices, triangles: r.triangles };
+    const d0 = data ?? makeDrumData(r.values, r.modes, r.nVertices);
+    this.map.get(id)?.renderer.dispose();
+    this.sound.load(id, d0);
+    const ins = inradius(outline);
+    const d: Drum = { id, mesh, data: d0, renderer: new DrumRenderer(this.gl, mesh, d0), locator: new PointLocator(mesh), f1: modeFrequency(r.values[0]), disp: new Float32Array(NC), field: new Float32Array(NC), center: [ins.x, ins.y], size: ins.r, phiRms: 1 / Math.sqrt(Math.abs(signedArea(outline))), peak: 0 };
+    this.map.set(id, d);
+    return d;
+  }
+
+  drop(id: string): void {
+    const d = this.map.get(id);
+    if (!d) return;
+    d.renderer.dispose();
+    this.map.delete(id);
+    this.sound.unload(id);
+  }
+
+  dropAll(keep: (id: string) => boolean = () => false): void {
+    for (const id of [...this.map.keys()]) if (!keep(id)) this.drop(id);
+  }
+
+  // Draws a drum into `r` (CSS px) of a canvas `cssH` tall.
+  draw(d: Drum, vp: Mat4, r: Rect, cssH: number, t: number, o: { dpr: number; amplitude: number; tint?: number }): void {
+    const gl = this.gl;
+    const level = this.sound.coefficients(d.id, t, d.disp);
+    d.field.set(d.disp);
+    // The displacement u = sum c_n phi_n is about level * phiRms in size. Scaled by the ring's peak, the membrane rises to
+    // about 0.22 of its radius at the strike and settles as the sound decays.
+    if (level > d.peak || level < 0.02 * d.peak) d.peak = level;
+    const norm = d.peak > 0 ? 1 / (d.peak * d.phiRms) : 0;
+    const dpr = o.dpr;
+    const w = Math.round(r.w * dpr);
+    const h = Math.round(r.h * dpr);
+    gl.viewport(Math.round(r.x * dpr), Math.round((cssH - r.y - r.h) * dpr), w, h);
+    d.renderer.draw(vp, d.disp, d.field, { height: o.amplitude * 0.22 * d.renderer.radius * norm, lineHalfWidth: 0.9 * dpr, lineGain: Math.min(1, level / 0.03), tint: (o.tint ?? 0.9) * norm });
+    d.renderer.drawRim(vp, { viewport: [w, h], halfWidth: 1.1 * dpr, color: [0.52, 0.74, 0.95], depthBias: 2e-4 });
+  }
+
+  // Pointer at CSS (x, y) in rect r seen through vp: strikes the drum if the ray hits it.
+  strikeAt(d: Drum, vp: Mat4, r: Rect, x: number, y: number, velocity: number, time: number): boolean {
+    const w = pick(vp, r, x, y);
+    if (!w) return false;
+    return this.strikeWorld(d, w[0], w[1], velocity, time);
+  }
+
+  strikeWorld(d: Drum, X: number, Y: number, velocity: number, time = performance.now()): boolean {
+    const hit = d.locator.locate(X, Y);
+    if (!hit) return false;
+    void this.sound.strike(d.id, hit, velocity, time);
+    return true;
+  }
+
+  // Centre, then two off-centre points, so the drum is heard with its higher modes.
+  async strikeThree(d: Drum): Promise<void> {
+    for (const [u, v] of [
+      [0, 0],
+      [0.45, 0.3],
+      [-0.35, -0.5],
+    ]) {
+      this.strikeWorld(d, d.center[0] + u * d.size, d.center[1] + v * d.size, 0.9);
+      await new Promise((res) => setTimeout(res, 380));
+    }
+  }
+}
+
+// Velocity from a pointer: pens and touch report pressure, a mouse reports 0.5 while pressed.
+export function velocityOf(ev: PointerEvent): number {
+  return ev.pointerType !== 'mouse' && ev.pressure > 0 && ev.pressure !== 0.5 ? Math.min(1, 0.35 + ev.pressure) : 0.9;
+}

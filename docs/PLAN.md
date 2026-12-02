@@ -137,7 +137,59 @@ Decisions taken in M6:
 - **Archive.** A first M6, with Claude called at runtime through a proxy, is kept on branch archive/m6-agent for reference. It was never run against the API.
 
 ### M7 Polish and deploy
-UI, presets (square, disk, GWW pair, guitar body, star), visual identity, README with the math, demo video. Deploy as a static site: the build output only, no server code, no keys, no network calls at runtime.
+App:
+- One entry page (index.html), three modes: Draw, Hear the shape (mystery and investigator), The isospectral drums (GWW). The test pages live under /dev/ and keep working for the checks.
+- The first 5 seconds: dark canvas, one short instruction ("Draw a closed shape"), the drum rings on the first tap. Audio starts on that first user gesture (autoplay rules).
+- Tilted 3D view of the vibrating membrane; Draw stays top-down while drawing and tilts once the drum rings. One coherent visual identity and type system. Respect prefers-reduced-motion.
+- Investigator searches in parallel workers (up to hardwareConcurrency - 1), each search's morph streamed. Target: a full investigation in under 12 s on the owner's laptop.
+- Touch and pen; layouts from 375 px wide.
+- A clear message, not a blank page, without the GPU features the app needs.
+- Cross-origin isolation (COOP/COEP) only if something needs it.
+
+README from RESULTS.md (every number traceable), MIT license, third-party notices. Driscoll (1997) values are left out unless confirmed from the paper.
+
+Deploy: static build on Vercel, an og:image rendered from a real eigenmode, bundle size and first-load time reported.
+
+Done when all existing tests and browser checks pass against the production build, plus a smoke test of index.html covering all three modes, the 12 s investigation target and the no-network check.
+
+Decisions taken in M7:
+- **Structure.**
+  - src/app holds the shell (main.ts), one module per mode, a shared drum registry (drums.ts) and lazy audio (sound.ts).
+  - Hear and Isospectral are built on first visit, so the first screen starts only the drawing workers.
+  - The test pages moved to dev/.
+- **First gesture.**
+  - The AudioContext is created by the first pointerdown on the canvas, so it starts running.
+  - Drums loaded before that are handed to the synthesizer when it starts.
+  - Drawing is the first gesture, so the drum is ready to ring on the first tap.
+- **Camera.**
+  - One perspective camera. Looking straight down it maps the plane z = 0 to the screen with a uniform scale, so strokes stay in exact screen space.
+  - On the drum's first strike it eases (1.1 s) to a 49-degree tilt around the drum, and starting a new stroke flattens it again.
+  - Taps are picked by a ray-plane intersection in any camera state.
+  - Under prefers-reduced-motion the camera jumps, ripples are off and displacement is halved.
+- **Membrane scale.**
+  - The displacement u = Σ c_n φ_n is about level × A^(-1/2), a few hundredths, so a fixed height factor left the tilted membrane flat.
+  - Height and colour are now scaled by the current ring's peak level. The membrane rises to about 0.22 of its radius at the strike and settles as the sound decays.
+- **Visual identity.**
+  - A dark membrane-blue ground, cyan for the drum, amber for truth (reveal, the hidden drum), green and coral only for fit and no fit, one hue per search.
+  - Sans for words, monospace with tabular figures for numbers.
+  - Type scale 12 / 14 / 16 / 22 / 32 px on an 8 px grid (src/app/app.css).
+- **Parallel investigator.**
+  - investigateSpectrum runs its three starts concurrently; the results do not depend on the order.
+  - The page gives each start its own search worker and scores in a pool of drawing workers (src/app/pools.ts, min(3, hardwareConcurrency - 1) each, warmed up at creation).
+  - Rendering is capped at about 60 fps: headless Chrome draws at about 145 fps, which competed with the workers (14.1 s before the cap, 11.1 to 12.5 s after).
+  - The search itself is unchanged. Changes that would alter results (for example stopping the polish at its plateau) were not made after the held-out run.
+- **Fallback.**
+  - The app needs WebGL2 with RGBA32F textures (read with texelFetch, core WebGL2), its shaders compiling, and AudioWorklet; src/app/support.ts checks all four.
+  - It never renders to a float target, so EXT_color_buffer_float is not required; only /dev/glcheck uses float render targets.
+- **Cross-origin isolation is not needed:** no SharedArrayBuffer, no Atomics, no high-resolution timers.
+- **Deployment.**
+  - vercel.json builds with npm run build and serves dist/, with immutable caching for hashed assets.
+  - Its Content-Security-Policy has connect-src 'none', so the browser itself refuses any network call.
+  - The preview server sends the same headers, so every browser check runs under that policy. The network check's control page bypasses it, so its controls still test the check's own instrumentation.
+- **Share image.**
+  - public/og.png (npm run og) is drums A and B at the same eigenvalue (mode 8, λ = 46.3019 for both), rasterized from the P1 solution in Node and PNG-encoded with zlib.
+  - SITE_URL makes the og:image URL absolute at build time.
+- **Checks against the production build.** scripts/cdp.mjs builds once per run and serves dist/; KAC_DEV=1 uses the dev server instead.
 
 ## Cut order if time runs short
 Mic input, then extra presets. Never cut the isospectral demo.

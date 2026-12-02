@@ -1,14 +1,30 @@
+import { readFileSync } from 'node:fs';
 import { fileURLToPath } from 'node:url';
+import type { Plugin } from 'vite';
 import { defineConfig } from 'vitest/config';
 
 const page = (p: string) => fileURLToPath(new URL(p, import.meta.url));
 
+// Share cards need an absolute og:image URL: SITE_URL (for example https://kac.vercel.app) is prefixed at build time.
+const absoluteOgImage = (): Plugin => ({
+  name: 'kac-og-image',
+  transformIndexHtml: (html) => (process.env.SITE_URL ? html.replace('content="/og.png"', `content="${process.env.SITE_URL.replace(/\/$/, '')}/og.png"`) : html),
+});
+
+// The preview server (used by every browser check) sends the same headers as the deployment, Content-Security-Policy
+// included, so the checks run under the policy the site is served with.
+const deployed = JSON.parse(readFileSync(page('./vercel.json'), 'utf8')) as { headers: { source: string; headers: { key: string; value: string }[] }[] };
+const siteHeaders = Object.fromEntries(deployed.headers.find((h) => h.source === '/(.*)')!.headers.map((h) => [h.key, h.value]));
+
 export default defineConfig({
+  plugins: [absoluteOgImage()],
+  preview: { headers: siteHeaders },
   worker: { format: 'es' },
   build: {
     // No modulepreload polyfill: it would fetch chunks with fetch() on browsers without modulepreload support.
     modulePreload: { polyfill: false },
-    rollupOptions: { input: { main: page('./index.html'), bench: page('./bench.html'), audio: page('./audio.html'), glcheck: page('./glcheck.html'), visual: page('./visual.html'), draw: page('./draw.html'), mystery: page('./mystery.html') } },
+    // The app is index.html; the developer and test pages live under /dev/.
+    rollupOptions: { input: { main: page('./index.html'), bench: page('./dev/bench.html'), audio: page('./dev/audio.html'), glcheck: page('./dev/glcheck.html'), visual: page('./dev/visual.html'), draw: page('./dev/draw.html'), mystery: page('./dev/mystery.html') } },
   },
   test: {
     environment: 'node',

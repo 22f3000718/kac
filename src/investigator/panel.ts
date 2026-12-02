@@ -63,9 +63,16 @@ export class InvestigatorPanel {
     this.body.append(el('div', 'inv-sec', title));
   }
 
-  searchStart(id: string, start: string): void {
+  searchStart(id: string, start: string, color?: string): void {
     const card = el('div', 'inv-card');
-    card.append(el('div', 'inv-title', `${id}: ${start}`), el('div', 'inv-status dim', 'running...'));
+    const title = el('div', 'inv-title');
+    if (color) {
+      const sw = el('span', 'swatch');
+      sw.style.background = color;
+      title.append(sw);
+    }
+    title.append(`${id}: ${start}`);
+    card.append(title, el('div', 'inv-status dim', 'running...'));
     this.rows.set(id, card);
     this.body.append(card);
   }

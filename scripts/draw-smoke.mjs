@@ -23,7 +23,7 @@ async function cpuBusy(ms = 1000) {
   return busy / total;
 }
 
-const page = await openPage('draw.html', ['--autoplay-policy=no-user-gesture-required', '--window-size=1400,1000', '--ignore-gpu-blocklist']);
+const page = await openPage('dev/draw.html', ['--autoplay-policy=no-user-gesture-required', '--window-size=1400,1000', '--ignore-gpu-blocklist']);
 try {
   await page.waitFor('window.__draw.ready || window.__draw.error');
   const err = await page.evaluate('window.__draw.error');

@@ -129,8 +129,8 @@ export async function investigateSpectrum(target: Float64Array, env: Investigato
   const emit = opts.onEvent ?? (() => undefined);
   const estimates = weylEstimates(target);
   emit({ type: 'estimates', estimates });
-  const runs: SearchRun[] = [];
-  for (let i = 0; i < STARTS.length; i++) {
+  // The starts run concurrently (the page gives each its own worker); the result does not depend on the order.
+  const runOne = async (i: number): Promise<SearchRun> => {
     if (opts.signal?.aborted) throw new Error('cancelled');
     const start = `near-circle, ${Math.round(100 * STARTS[i])}% random harmonics`;
     emit({ type: 'search-start', index: i, start });
@@ -140,9 +140,10 @@ export async function investigateSpectrum(target: Float64Array, env: Investigato
     const ms = performance.now() - t0;
     const f = await fit(`S${i + 1}`, r.outline, target, env);
     const run: SearchRun = { ...f, start, residual: r.rms, iterations: r.iterations, ms };
-    runs.push(run);
     emit({ type: 'search-done', index: i, run });
-  }
+    return run;
+  };
+  const runs = await Promise.all(STARTS.map((_, i) => runOne(i)));
   const c = conclude(runs);
   emit({ type: 'conclusion', conclusion: c });
   return { ...c, estimates, runs };

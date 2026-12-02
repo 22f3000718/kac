@@ -1,7 +1,7 @@
 // Runs bench.html in headless Chrome and prints the M1 solver gate. Usage: npm run bench:browser
 import { openPage } from './cdp.mjs';
 
-const page = await openPage('bench.html');
+const page = await openPage('dev/bench.html');
 try {
   const result = await page.waitFor('window.__bench');
   if (!result.ok) throw new Error(result.error);

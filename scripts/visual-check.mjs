@@ -2,7 +2,7 @@
 // Usage: npm run check:visual
 import { openPage } from './cdp.mjs';
 
-const page = await openPage('glcheck.html', ['--enable-unsafe-swiftshader', '--ignore-gpu-blocklist', ...(process.env.CHROME_GL_FLAGS?.split(' ') ?? [])]);
+const page = await openPage('dev/glcheck.html', ['--enable-unsafe-swiftshader', '--ignore-gpu-blocklist', ...(process.env.CHROME_GL_FLAGS?.split(' ') ?? [])]);
 try {
   const r = await page.waitFor('window.__glcheck && window.__glcheck.done && window.__glcheck');
   console.log(await page.evaluate("document.getElementById('out').textContent"));

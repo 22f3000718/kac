@@ -97,4 +97,9 @@ Full plan, milestones and acceptance tests: @docs/PLAN.md
   - Verdicts: mystery drums 1-10 all "One drum fits" (26/30 searches fit; npm run test:slow), GWW "Several distinct drums fit", decoy "One drum fits". Held-out games 1001-1010 (tests/slow/heldout.test.ts, run once, recorded as-is): 10/10 "One drum fits", 27/30 searches fit. Heat-trace validation: worst area 1.01%, perimeter 4.25%, all within the stated uncertainty.
   - No network: tests/noNetwork.test.ts (source, package files, built bundle) and npm run check:network (production build, every page, stubbed fetch/XHR/WebSocket/EventSource/sendBeacon, workers attached, negative controls). GWW replay is bundled (src/mystery/gwwReplay.json).
   - npm run smoke:investigator drives the panel in headless Chrome. The CDP helper (scripts/cdp.mjs) can serve the production build (preview) and listen to protocol events.
-- [ ] M7 Polish and deploy as a static site
+- [ ] M7 Polish and deploy as a static site (in progress, 2026-12-02). Built and checked; two items open: the 12 s investigation target is met in some runs only (11.1 to 14.1 s, depending on background load), and the Vercel deployment needs the owner's login.
+  - App: index.html + src/app (main.ts shell, drawMode, hearMode, isoMode, camera.ts, drums.ts, sound.ts, pools.ts, support.ts, app.css). Test pages moved to dev/.
+  - Browser checks run against the production build by default (scripts/cdp.mjs builds once; KAC_DEV=1 for the dev server), served with the vercel.json headers including CSP connect-src 'none'.
+  - New: npm run smoke:app, npm run first-load, npm run og (public/og.png from a real eigenmode). README.md, LICENSE (MIT), THIRD_PARTY_NOTICES.md, vercel.json.
+  - COOP/COEP not needed (no SharedArrayBuffer). The app does not need float render targets; only /dev/glcheck does.
+  - First screen 62.2 kB gzipped, first frame about 0.7 s; whole app 87.3 kB gzipped.

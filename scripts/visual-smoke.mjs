@@ -5,7 +5,7 @@ import { join } from 'node:path';
 import { openPage, sleep } from './cdp.mjs';
 
 const shots = process.argv[2];
-const page = await openPage('visual.html', ['--autoplay-policy=no-user-gesture-required', '--window-size=1400,1000', '--ignore-gpu-blocklist']);
+const page = await openPage('dev/visual.html', ['--autoplay-policy=no-user-gesture-required', '--window-size=1400,1000', '--ignore-gpu-blocklist']);
 try {
   await page.waitFor('window.__visual.ready || window.__visual.error');
   const err = await page.evaluate('window.__visual.error');

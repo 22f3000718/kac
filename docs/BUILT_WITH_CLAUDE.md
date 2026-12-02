@@ -119,6 +119,22 @@ Found by its own tests, checks or measurements during a milestone, and fixed bef
     Workers are now attached and watched.
   - The candidate tests' seeds happened to give the same candidate order twice; they now pick seeds that give both.
 
+- **M7, commit "M7 Polish and deploy (in progress)"**
+  - The app's first smoke found a crash in the isospectral replay: a frame timestamp can be slightly older than the
+    replay's start, which made the frame index negative. The same pattern was guarded in the dev page.
+  - The tilted membrane looked flat. The displacement is a few hundredths of a world unit, because the strike amplitudes
+    are the audio's, so height and colour are now scaled by each ring's peak level.
+  - The app started 13 workers at load. Two modes are now built on first visit, and the first screen starts two.
+  - The parallel investigation took 14.1 s in the first app smoke. Headless Chrome renders at about 145 fps, and that
+    competed with the search workers. Rendering is now capped at about 60 fps: 11.1 to 12.5 s afterwards.
+  - The first-load measurement first counted the page's earlier unthrottled load and duplicate requests, and Chrome's
+    byte counts for worker scripts were header-sized. It now counts one measured navigation, and sizes each distinct
+    file at the gzip size the server sends.
+  - Under the deployment's Content-Security-Policy the network check's worker control was blocked before it reached the
+    request log. The control page now bypasses the policy; every other page runs under it.
+  - Two README claims did not match RESULTS.md and were corrected before the commit: the P1 error at mode 20 (about
+    0.75%, not 0.3%), and the random-target near misses described as within the investigator's threshold.
+
 ## Corrections that came from review
 
 Written by the reviewing chat from Claude Code's milestone reports, decided on and relayed by Akshay, and committed as
