@@ -1,0 +1,151 @@
+// The UI screenshot set from the production build (cdp.mjs builds dist/ and serves it with vite preview), at
+// 1440x900 and at 390x844 (3x). Usage: npm run screens -- <out-dir> [desktop|phone]
+import { mkdirSync, writeFileSync } from 'node:fs';
+import { join } from 'node:path';
+
+
+import { openPage, sleep } from './cdp.mjs';
+const OUT = process.argv[2] ?? 'screens';
+mkdirSync(OUT, { recursive: true });
+const only = process.argv[3];
+
+const VIEWS = [
+  { tag: 'desktop-1440x900', width: 1440, height: 900, dpr: 1, mobile: false },
+  { tag: 'phone-390x844', width: 390, height: 844, dpr: 3, mobile: true },
+];
+
+for (const v of VIEWS) {
+  if (only && !v.tag.startsWith(only)) continue;
+  const page = await openPage('index.html?seed=1&order=1', ['--autoplay-policy=no-user-gesture-required', `--window-size=${v.width},${v.height}`, '--ignore-gpu-blocklist', '--hide-scrollbars']);
+  const log = [];
+  try {
+    await page.call('Emulation.setDeviceMetricsOverride', { width: v.width, height: v.height, deviceScaleFactor: v.dpr, mobile: v.mobile });
+    if (v.mobile) await page.call('Emulation.setTouchEmulationEnabled', { enabled: true, maxTouchPoints: 5 });
+    await page.call('Page.reload');
+    await sleep(500);
+    await page.waitFor('window.__app && (window.__app.ready || window.__app.error)', 30_000);
+    const err = await page.evaluate('window.__app.error');
+    if (err) throw new Error(`app error: ${err}`);
+
+    const shot = async (name) => {
+      const file = `${name}--${v.tag}.png`;
+      writeFileSync(join(OUT, file), Buffer.from((await page.call('Page.captureScreenshot', { format: 'png' })).data, 'base64'));
+      const tall = await page.evaluate('document.documentElement.scrollHeight');
+      if (tall > v.height + 1) {
+        const full = `${name}--${v.tag}-fullpage.png`;
+        const data = (await page.call('Page.captureScreenshot', { format: 'png', captureBeyondViewport: true, clip: { x: 0, y: 0, width: v.width, height: tall, scale: 1 } })).data;
+        writeFileSync(join(OUT, full), Buffer.from(data, 'base64'));
+        log.push(`${file} (+ ${full}, page ${tall} px tall)`);
+      } else log.push(file);
+      console.log('saved', file);
+    };
+    const rect = () => page.evaluate(`(() => { const r = document.getElementById('gl').getBoundingClientRect(); return { x: r.left, y: r.top, w: r.width, h: r.height }; })()`);
+    const click = (sel) => page.evaluate(`document.querySelector(${JSON.stringify(sel)}).click()`);
+    const mouse = (type, x, y) => page.call('Input.dispatchMouseEvent', { type, x, y, button: 'left', clickCount: 1, ...(type === 'mouseMoved' ? { buttons: 1 } : {}) });
+    const touch = (type, x, y) => page.call('Input.dispatchTouchEvent', { type, touchPoints: type === 'touchEnd' ? [] : [{ x, y }] });
+    const down = (x, y) => (v.mobile ? touch('touchStart', x, y) : mouse('mouseMoved', x, y).then(() => mouse('mousePressed', x, y)));
+    const move = (x, y) => (v.mobile ? touch('touchMove', x, y) : mouse('mouseMoved', x, y));
+    const up = (x, y) => (v.mobile ? touch('touchEnd') : mouse('mouseReleased', x, y));
+    const tap = async (x, y) => {
+      await down(x, y);
+      await up(x, y);
+    };
+    const blob = (cx, cy, rx, ry, n = 72) =>
+      Array.from({ length: n + 1 }, (_, i) => {
+        const t = (2 * Math.PI * i) / n;
+        const w = 1 + 0.12 * Math.sin(3 * t) + 0.06 * Math.cos(5 * t);
+        return [cx + rx * w * Math.cos(t), cy + ry * w * Math.sin(t)];
+      });
+
+    // 1. First screen.
+    await sleep(1200);
+    await shot('01-first-screen');
+
+    // 2. Draw, mid-stroke.
+    let r = await rect();
+    const R = Math.min(r.w, r.h);
+    const pts = blob(r.x + r.w / 2, r.y + r.h / 2, R * 0.3, R * 0.25);
+    await down(...pts[0]);
+    const cut = Math.round(pts.length * 0.68);
+    for (let i = 1; i < cut; i++) await move(...pts[i]);
+    await sleep(250);
+    await shot('02-draw-mid-stroke');
+    for (let i = cut; i < pts.length; i++) await move(...pts[i]);
+    await up(...pts.at(-1));
+    await page.waitFor('window.__app.draw.level === "fine"', 30_000);
+
+    // 3. Ringing, tilted.
+    await tap(r.x + r.w / 2 + R * 0.08, r.y + r.h / 2 + R * 0.05);
+    await page.waitFor('window.__app.draw.tilted', 5000);
+    await sleep(1400);
+    await tap(r.x + r.w / 2 - R * 0.1, r.y + r.h / 2 - R * 0.04);
+    await sleep(220);
+    await shot('03-draw-ringing-tilted');
+
+    // 4. A rejected stroke: an open arc.
+    await sleep(2500);
+    await click('#clear');
+    await sleep(400);
+    const arc = blob(r.x + r.w / 2, r.y + r.h / 2, R * 0.3, R * 0.25, 72).slice(0, 34);
+    await down(...arc[0]);
+    for (let i = 1; i < arc.length; i++) await move(...arc[i]);
+    await up(...arc.at(-1));
+    await sleep(400);
+    const lastRun = await page.evaluate('window.__app.draw.runs.at(-1).outcome');
+    log.push(`  rejected stroke outcome: ${lastRun}`);
+    await shot('04-draw-rejected-open-stroke');
+
+    // 5. Hear the shape.
+    await click('[data-mode="hear"]');
+    await page.waitFor('window.__app.hear.hiddenReady', 60_000);
+    r = await rect();
+    await sleep(500);
+    for (let i = 0; i < 2; i++) await tap(r.x + r.w * (0.2 + 0.06 * i), r.y + r.h * (v.mobile ? 0.3 : 0.5));
+    await sleep(250);
+    await shot('05a-hear-before-investigate');
+    await click('#investigate');
+    await sleep(3500);
+    await shot('05b-hear-searches-morphing');
+    await page.waitFor('window.__app.hear.investigation && window.__app.hear.investigation.kind === "mystery" && window.__app.hear.investigation.done', 240_000);
+    const inv = await page.evaluate('window.__app.hear.investigation');
+    log.push(`  investigation: ${inv.verdict}, fits ${JSON.stringify(inv.fits)}, ${(inv.ms / 1000).toFixed(1)} s`);
+    await sleep(600);
+    await shot('05c-hear-verdict');
+    await click('#reveal');
+    await sleep(800);
+    await shot('05d-hear-verdict-revealed');
+
+    // 7. Candidate checks.
+    await click('#cand-gww');
+    await sleep(300);
+    await page.waitFor('window.__app.hear.investigation.kind === "gww" && window.__app.hear.investigation.done', 120_000);
+    await sleep(600);
+    await shot('07a-candidates-gww-pair');
+    await click('#cand-decoy');
+    await sleep(300);
+    await page.waitFor('window.__app.hear.investigation.kind === "decoy" && window.__app.hear.investigation.done', 120_000);
+    await sleep(600);
+    await shot('07b-candidates-with-decoy');
+
+    // 6. The isospectral drums.
+    await click('[data-mode="iso"]');
+    await page.waitFor('window.__app.iso.done', 60_000);
+    r = await rect();
+    await sleep(500);
+    if (v.mobile) {
+      await tap(r.x + r.w * 0.5, r.y + r.h * 0.28);
+      await tap(r.x + r.w * 0.5, r.y + r.h * 0.72);
+    } else {
+      await tap(r.x + r.w * 0.25, r.y + r.h * 0.5);
+      await tap(r.x + r.w * 0.75, r.y + r.h * 0.5);
+    }
+    await sleep(300);
+    await shot('06-isospectral-drums');
+
+    const errs = await page.evaluate('window.__app.drawErrors');
+    log.push(`  draw loop errors: ${errs.length}`);
+  } finally {
+    console.log(`== ${v.tag}\n${log.join('\n')}`);
+    await page.close();
+  }
+}
