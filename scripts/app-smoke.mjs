@@ -86,11 +86,14 @@ async function helpers(page) {
     await page.waitFor('window.__app.draw.level === "fine" && window.__app.draw.drum !== ' + JSON.stringify(await h.app('draw.drum')), 30_000);
     check(true, 'guitar preset becomes a drum');
 
-    // Hear the shape: a full investigation, timed.
+    // Hear the shape: listen on the sound tile, then a full investigation, timed.
     await h.click('[data-mode="hear"]');
     await page.waitFor('window.__app.hear.hiddenReady', 60_000);
-    const rh = await h.rect();
-    for (let i = 0; i < 3; i++) await h.tap(rh.x + rh.w * (0.2 + 0.05 * i), rh.y + rh.h * 0.5);
+    const tile = await page.evaluate(`(() => { const r = document.querySelector('.tile').getBoundingClientRect(); return { x: r.left, y: r.top, w: r.width, h: r.height }; })()`);
+    const s0 = await page.evaluate('window.__app.sound.sent');
+    for (let i = 0; i < 3; i++) await h.tap(tile.x + tile.w * (0.3 + 0.2 * i), tile.y + tile.h * 0.45);
+    check((await page.evaluate('window.__app.sound.sent')) === s0 + 3, 'the sound tile plays the hidden drum');
+    check(await page.evaluate('!document.getElementById("investigate").hidden && document.getElementById("listen").hidden'), 'after listening, the next step (Investigate) is the only step action shown');
     const load = await cpuBusy();
     await h.click('#investigate');
     await sleep(3000);
@@ -101,31 +104,41 @@ async function helpers(page) {
     check(inv.ms < TARGET_MS, `investigation time ${(inv.ms / 1000).toFixed(1)} s (target ${TARGET_MS / 1000} s, ${await page.evaluate('navigator.hardwareConcurrency')} logical cores, ${(100 * load).toFixed(0)}% CPU busy before it started)`);
     await h.click('#reveal');
     await sleep(500);
-    check(!(await page.evaluate("document.getElementById('side').innerText")).includes('after reveal'), 'reveal shows the true area and perimeter');
-    await h.tap(rh.x + rh.w * 0.75, rh.y + rh.h * 0.5);
+    check((await page.evaluate("document.getElementById('side').innerText")).includes('True: area'), 'reveal shows the true area and perimeter');
+    await h.click('#math-toggle');
+    await sleep(200);
+    const mathText = await page.evaluate("document.getElementById('side').innerText");
+    check(mathText.includes('L²/(4πA)') && mathText.includes('±') && /residual over 20 modes/.test(mathText), 'Show the math reveals the heat-trace table and residuals');
+    await h.click('#math-toggle');
+    const rh = await h.rect();
+    await h.tap(rh.x + rh.w * 0.6, rh.y + rh.h * 0.45);
     await h.shot('app-hear-reveal.png');
-    await h.click('#cand-gww');
-    await sleep(300);
-    await page.waitFor('window.__app.hear.investigation.kind === "gww" && window.__app.hear.investigation.done', 120_000);
-    const g = await h.app('hear.investigation');
-    check(g.verdict === 'several' && g.fits.every(Boolean), `candidates, GWW pair: ${g.verdict} ${JSON.stringify(g.fits)}`);
-    await h.shot('app-hear-gww.png');
-    await h.click('#cand-decoy');
-    await sleep(300);
-    await page.waitFor('window.__app.hear.investigation.kind === "decoy" && window.__app.hear.investigation.done', 120_000);
-    const d = await h.app('hear.investigation');
-    check(d.verdict === 'one' && d.fits.filter(Boolean).length === 1, `candidates, decoy: ${d.verdict} ${JSON.stringify(d.fits)}`);
 
-    // The isospectral drums.
+    // The isospectral drums: the pair, then the candidate checks.
     await h.click('[data-mode="iso"]');
     await page.waitFor('window.__app.iso.done', 60_000);
     const ri = await h.rect();
     const s1 = await page.evaluate('window.__app.sound.sent');
-    await h.tap(ri.x + ri.w * 0.25, ri.y + ri.h * 0.5);
-    await h.tap(ri.x + ri.w * 0.75, ri.y + ri.h * 0.5);
+    await h.tap(ri.x + ri.w * 0.25, ri.y + ri.h * 0.45);
+    await h.tap(ri.x + ri.w * 0.75, ri.y + ri.h * 0.45);
     check((await page.evaluate('window.__app.sound.sent')) === s1 + 2, 'isospectral drums: both drums ring when tapped');
-    await sleep(600);
+    await h.click('#strike-both');
+    await sleep(100);
+    check((await page.evaluate('window.__app.sound.sent')) === s1 + 4, 'strike both plays the two drums together');
+    await sleep(500);
     await h.shot('app-iso.png');
+    await h.click('[data-view="gww"]');
+    await sleep(300);
+    await page.waitFor('window.__app.iso.check && window.__app.iso.check.kind === "gww" && window.__app.iso.check.done', 120_000);
+    const g = await h.app('iso.check');
+    check(g.verdict === 'several' && g.fits.every(Boolean), `candidates, GWW pair: ${g.verdict} ${JSON.stringify(g.fits)}`);
+    check((await page.evaluate("document.getElementById('labels').innerText")).includes('Fits (within mesh error)'), 'candidates show "Fits (within mesh error)"');
+    await h.shot('app-iso-gww.png');
+    await h.click('[data-view="decoy"]');
+    await sleep(300);
+    await page.waitFor('window.__app.iso.check && window.__app.iso.check.kind === "decoy" && window.__app.iso.check.done', 120_000);
+    const d = await h.app('iso.check');
+    check(d.verdict === 'one' && d.fits.filter(Boolean).length === 1, `candidates, decoy: ${d.verdict} ${JSON.stringify(d.fits)}`);
 
     await sleep(800);
     const st = await page.evaluate('({ errors: window.__app.drawErrors, sent: window.__app.sound.sent, acked: window.__app.sound.taps.length })');

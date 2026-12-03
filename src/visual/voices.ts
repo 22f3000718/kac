@@ -100,6 +100,17 @@ export class VisualVoices {
     return true;
   }
 
+  // Per-mode envelopes of a drum, summed over its voices (the spectrum strip's brightness). Same formulas as envelope.
+  drumEnvelopes(drumId: string, t: number, out: Float32Array): void {
+    out.fill(0);
+    for (const v of this.voices.values()) {
+      if (v.drumId !== drumId || !(v.start <= t)) continue;
+      const g = this.fade(v, t);
+      const s = v.drum.tuning.sigma;
+      for (let n = 0; n < v.amp.length && n < out.length; n++) out[n] += g * Math.abs(v.amp[n]) * Math.exp(-s[n] * (t - v.tRef));
+    }
+  }
+
   tuning(id: number): ModeTuning | null {
     return this.voices.get(id)?.drum.tuning ?? null;
   }

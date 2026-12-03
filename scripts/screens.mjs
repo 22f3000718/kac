@@ -1,5 +1,5 @@
 // The UI screenshot set from the production build (cdp.mjs builds dist/ and serves it with vite preview), at
-// 1440x900 and at 390x844 (3x). Usage: npm run screens -- <out-dir> [desktop|phone]
+// 1440x900 and at 390x844 (3x). Usage: npm run screens -- <out-dir> [desktop|phone]; KAC_MATH=1 turns the math layer on.
 import { mkdirSync, writeFileSync } from 'node:fs';
 import { join } from 'node:path';
 
@@ -57,6 +57,9 @@ for (const v of VIEWS) {
         return [cx + rx * w * Math.cos(t), cy + ry * w * Math.sin(t)];
       });
 
+    // KAC_MATH=1: the whole set with "Show the math" on.
+    if (process.env.KAC_MATH) await page.evaluate("document.getElementById('math-toggle').click()");
+
     // 1. First screen.
     await sleep(1200);
     await shot('01-first-screen');
@@ -95,12 +98,12 @@ for (const v of VIEWS) {
     log.push(`  rejected stroke outcome: ${lastRun}`);
     await shot('04-draw-rejected-open-stroke');
 
-    // 5. Hear the shape.
+    // 5. Hear the shape: listen on the sound tile, investigate, reveal.
     await click('[data-mode="hear"]');
     await page.waitFor('window.__app.hear.hiddenReady', 60_000);
-    r = await rect();
     await sleep(500);
-    for (let i = 0; i < 2; i++) await tap(r.x + r.w * (0.2 + 0.06 * i), r.y + r.h * (v.mobile ? 0.3 : 0.5));
+    const tile = await page.evaluate(`(() => { const r = document.querySelector('.tile').getBoundingClientRect(); return { x: r.left, y: r.top, w: r.width, h: r.height }; })()`);
+    for (let i = 0; i < 2; i++) await tap(tile.x + tile.w * (0.35 + 0.2 * i), tile.y + tile.h * 0.4);
     await sleep(250);
     await shot('05a-hear-before-investigate');
     await click('#investigate');
@@ -112,35 +115,28 @@ for (const v of VIEWS) {
     await sleep(600);
     await shot('05c-hear-verdict');
     await click('#reveal');
-    await sleep(800);
+    await sleep(1400);
     await shot('05d-hear-verdict-revealed');
 
-    // 7. Candidate checks.
-    await click('#cand-gww');
-    await sleep(300);
-    await page.waitFor('window.__app.hear.investigation.kind === "gww" && window.__app.hear.investigation.done', 120_000);
-    await sleep(600);
-    await shot('07a-candidates-gww-pair');
-    await click('#cand-decoy');
-    await sleep(300);
-    await page.waitFor('window.__app.hear.investigation.kind === "decoy" && window.__app.hear.investigation.done', 120_000);
-    await sleep(600);
-    await shot('07b-candidates-with-decoy');
-
-    // 6. The isospectral drums.
+    // 6. The isospectral drums: the pair, struck together.
     await click('[data-mode="iso"]');
     await page.waitFor('window.__app.iso.done', 60_000);
-    r = await rect();
     await sleep(500);
-    if (v.mobile) {
-      await tap(r.x + r.w * 0.5, r.y + r.h * 0.28);
-      await tap(r.x + r.w * 0.5, r.y + r.h * 0.72);
-    } else {
-      await tap(r.x + r.w * 0.25, r.y + r.h * 0.5);
-      await tap(r.x + r.w * 0.75, r.y + r.h * 0.5);
-    }
+    await click('#strike-both');
     await sleep(300);
     await shot('06-isospectral-drums');
+
+    // 7. Candidate checks (in the isospectral mode).
+    await click('[data-view="gww"]');
+    await sleep(300);
+    await page.waitFor('window.__app.iso.check && window.__app.iso.check.kind === "gww" && window.__app.iso.check.done', 120_000);
+    await sleep(600);
+    await shot('07a-candidates-gww-pair');
+    await click('[data-view="decoy"]');
+    await sleep(300);
+    await page.waitFor('window.__app.iso.check && window.__app.iso.check.kind === "decoy" && window.__app.iso.check.done', 120_000);
+    await sleep(600);
+    await shot('07b-candidates-with-decoy');
 
     const errs = await page.evaluate('window.__app.drawErrors');
     log.push(`  draw loop errors: ${errs.length}`);

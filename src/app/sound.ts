@@ -62,6 +62,12 @@ export class Sound {
     return this.visual.coefficients(id, t, out);
   }
 
+  // Per-mode envelopes of a drum's ringing voices (zero before audio starts).
+  envelopes(id: string, t: number, out: Float32Array): void {
+    if (this.visual) this.visual.drumEnvelopes(id, t, out);
+    else out.fill(0);
+  }
+
   prune(t: number): void {
     this.visual?.prune(t);
   }

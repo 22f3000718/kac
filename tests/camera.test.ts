@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest';
-import { CameraRig, pick, project, tilted, topDown, viewProj, withParallax, type Rect } from '../src/app/camera';
+import { CameraRig, fitView, pick, project, tilted, topDown, viewProj, withParallax, type Rect } from '../src/app/camera';
 import { eyeOf } from '../src/render/drumRenderer';
 
 const rect: Rect = { x: 0, y: 0, w: 1200, h: 800 };
@@ -60,5 +60,25 @@ describe('camera', () => {
     expect(rig.at(now)).toBe(flat);
     rig.set(tilted(rect, 0, 0, 1), 1100, now, true);
     expect(rig.moving(now)).toBe(false);
+  });
+});
+
+describe('fitView', () => {
+  it('fits an outline inside the rect with its padding, centred', () => {
+    const r = { x: 600, y: 0, w: 600, h: 500 };
+    const pts: number[] = [];
+    for (let i = 0; i < 64; i++) pts.push(3 + 2 * Math.cos((2 * Math.PI * i) / 64), -1 + 0.8 * Math.sin((2 * Math.PI * i) / 64));
+    const vp = viewProj(fitView(r, pts, 0.85, 24, 0.3), r);
+    let a = Infinity, b = -Infinity, c = Infinity, d = -Infinity;
+    for (let i = 0; i < pts.length; i += 2) {
+      const [x, y] = project(vp, r, pts[i], pts[i + 1]);
+      a = Math.min(a, x); b = Math.max(b, x); c = Math.min(c, y); d = Math.max(d, y);
+    }
+    expect(a).toBeGreaterThanOrEqual(r.x + 24 - 0.5);
+    expect(b).toBeLessThanOrEqual(r.x + r.w - 24 + 0.5);
+    expect(c).toBeGreaterThanOrEqual(r.y + 24 - 0.5);
+    expect(d).toBeLessThanOrEqual(r.y + r.h - 24 + 0.5);
+    expect(Math.abs((a + b) / 2 - (r.x + r.w / 2))).toBeLessThan(4);
+    expect(Math.max(b - a - (r.w - 48), d - c - (r.h - 48))).toBeGreaterThan(-60); // it fills the rect in one direction
   });
 });

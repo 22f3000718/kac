@@ -17,32 +17,55 @@
   </head>
   <body>
     <div id="app" hidden>
-      <header class="bar">
-        <a class="brand" href="./">KAC<small>Can you hear the shape of a drum?</small></a>
+      <header class="top">
+        <a class="brand" href="./"><span class="mark">KAC</span><span class="tag">Can you hear the shape of a drum?</span></a>
         <nav class="modes" role="tablist" aria-label="Mode">
           <button role="tab" data-mode="draw" aria-selected="true">Draw</button>
           <button role="tab" data-mode="hear" aria-selected="false">Hear the shape</button>
           <button role="tab" data-mode="iso" aria-selected="false">The isospectral drums</button>
         </nav>
-        <div class="ctl" id="ctl-draw">
-          <span class="label">or try</span><button data-preset="disk">disk</button><button data-preset="square">square</button><button data-preset="guitar">guitar</button><button data-preset="star">star</button><button id="clear">clear</button>
-        </div>
-        <div class="ctl" id="ctl-hear" hidden>
-          <button id="new">new drum</button><button id="investigate" class="primary">investigate</button><button id="reveal" disabled>reveal</button>
-          <span class="label">candidates:</span><button id="cand-gww">GWW pair</button><button id="cand-decoy">with a decoy</button>
-        </div>
-        <div class="ctl" id="ctl-iso" hidden><button id="replay">replay</button></div>
+        <label class="toggle"><input type="checkbox" id="math-toggle" /><span class="track" aria-hidden="true"></span><span>Show the math</span></label>
       </header>
       <div id="body">
         <main id="stage">
           <canvas id="gl"></canvas>
           <canvas id="ink"></canvas>
+          <div id="labels"></div>
           <div id="hint" class="hint">Tap the drum.<small>Or draw your own.</small></div>
           <div id="toast" class="toast" role="status" hidden></div>
+          <div id="strip" class="strip" aria-hidden="true"><div class="strip-plot"></div><div class="strip-axis"></div></div>
         </main>
         <aside id="side" hidden></aside>
       </div>
-      <footer class="status"><span class="msg" id="status"></span><a href="https://github.com/" id="source">How it was built</a></footer>
+      <footer class="actions">
+        <div class="act" id="ctl-draw">
+          <span class="quiet">Try</span>
+          <button class="btn quiet" data-preset="disk">Disk</button>
+          <button class="btn quiet" data-preset="square">Square</button>
+          <button class="btn quiet" data-preset="guitar">Guitar</button>
+          <button class="btn quiet" data-preset="star">Star</button>
+          <button class="btn icon" id="clear" aria-label="Clear the drum" title="Clear"><svg viewBox="0 0 16 16" width="16" height="16" aria-hidden="true"><path d="M4 4l8 8M12 4l-8 8" stroke="currentColor" stroke-width="1.6" stroke-linecap="round" /></svg></button>
+        </div>
+        <div class="act" id="ctl-hear" hidden>
+          <button class="btn primary" id="listen">Listen</button>
+          <button class="btn primary" id="investigate" hidden>Investigate</button>
+          <button class="btn primary" id="reveal" hidden>Reveal</button>
+          <button class="btn" id="new">New hidden drum</button>
+        </div>
+        <div class="act" id="ctl-iso" hidden>
+          <div class="seg" role="tablist" aria-label="View">
+            <button role="tab" data-view="pair" aria-selected="true">The pair</button>
+            <button role="tab" data-view="gww" aria-selected="false">Which drums fit?</button>
+            <button role="tab" data-view="decoy" aria-selected="false">With a decoy</button>
+          </div>
+          <button class="btn primary" id="strike-both">Strike both</button>
+          <button class="btn" id="iso-listen" hidden>Play the hidden drum</button>
+          <button class="btn primary" id="iso-reveal" hidden>Reveal</button>
+          <button class="btn m" id="replay">Replay the search</button>
+        </div>
+        <div class="status m" id="status"></div>
+        <a href="https://github.com/" id="source" class="quiet">How it was built</a>
+      </footer>
     </div>
     <div id="fallback" hidden>
       <div>

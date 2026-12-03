@@ -42,11 +42,11 @@ const pages = [
       await click('#investigate');
       await sleep(300);
       await page.waitFor('window.__app.hear.investigation && window.__app.hear.investigation.done', 240_000);
-      await click('#cand-gww');
-      await sleep(300);
-      await page.waitFor('window.__app.hear.investigation.kind === "gww" && window.__app.hear.investigation.done', 120_000);
       await click('[data-mode="iso"]');
       await page.waitFor('window.__app.iso.done', 60_000);
+      await click('[data-view="gww"]');
+      await sleep(300);
+      await page.waitFor('window.__app.iso.check && window.__app.iso.check.kind === "gww" && window.__app.iso.check.done', 120_000);
     },
   },
   { path: 'dev/bench.html', ready: 'window.__bench', timeout: 180_000 },

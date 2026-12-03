@@ -61,6 +61,8 @@ export function createDrawMode(ctx: Ctx): Mode {
   let snap: { from: Float64Array; to: Float64Array; at: number } | null = null; // stroke -> smoothed outline (px)
   let rejected: { pts: number[]; at: number } | null = null;
   let toastTimer = 0;
+  const levels = new Float32Array(64);
+  const comb = { peak: 0 };
 
   const toPx = (X: number, Y: number): [number, number] => [X * PX_PER_UNIT, -Y * PX_PER_UNIT];
   const toWorld = (x: number, y: number): [number, number] => [x / PX_PER_UNIT, -y / PX_PER_UNIT];
@@ -261,8 +263,7 @@ export function createDrawMode(ctx: Ctx): Mode {
       toast.hidden = true;
     },
     layout() {
-      const { w, h } = ctx.size();
-      rect = { x: 0, y: 0, w, h };
+      rect = ctx.stageRect();
       const now = performance.now();
       if (isTilted && current) {
         const r = current.drum.renderer;
@@ -300,7 +301,10 @@ export function createDrawMode(ctx: Ctx): Mode {
           const u = tween(flood.at, DUR.slow + 120, now, easeOut);
           if (u < 1) look.flood = [flood.x, flood.y, 1.05 * flood.R * u, 0.12 * flood.R];
         }
-        ctx.drums.draw(current.drum, vp, rect, h, ctx.sound.time(now), look);
+        const t = ctx.sound.time(now);
+        ctx.drums.draw(current.drum, vp, rect, h, t, look);
+        ctx.sound.envelopes(current.drum.id, t, levels);
+        ctx.strip.draw(ctx.canvas, h, dpr, ctx.drums.hdr, [{ lambdas: current.drum.data.lambdas, levels, state: comb }]);
       }
       if (drawing && stroke.length >= 4) ink(predicted.length ? [...stroke, ...predicted] : stroke, false, 1);
       if (snap) {
@@ -329,7 +333,8 @@ export function createDrawMode(ctx: Ctx): Mode {
           ctx.hint(null);
           if (!current.intro) tiltTo(performance.now());
         }
-        ctx.status(`f1 ${current.drum.f1.toFixed(1)} Hz, ${current.drum.data.nVertices} vertices, ${current.level} mesh`);
+        const q = ctx.state.render;
+        ctx.status(`f₁ = ${current.drum.f1.toFixed(1)} Hz · λ₁ = ${current.drum.data.lambdas[0].toFixed(3)} · ${current.drum.data.nVertices} vertices (${current.level} mesh) · render tier ${q.tier}: ${q.pipeline.toUpperCase()}, DPR ${q.dpr}, bloom ${q.bloomMips}`);
         return;
       }
       startStroke(ev, x, y);

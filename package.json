@@ -23,10 +23,13 @@
     "og": "node scripts/og-image.mjs",
     "first-load": "node scripts/first-load.mjs",
     "perf:app": "node scripts/app-perf.mjs",
-    "screens": "node scripts/screens.mjs"
+    "screens": "node scripts/screens.mjs",
+    "fonts": "node scripts/subset-fonts.mjs"
   },
   "devDependencies": {
     "@types/node": "^26.6.11",
+    "geist": "^1.9.2",
+    "subset-font": "^2.10.0",
     "typescript": "^7.0.2",
     "vite": "^8.4.0",
     "vitest": "^5.1.2"

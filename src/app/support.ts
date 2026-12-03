@@ -1,4 +1,5 @@
 import { prepareRenderer } from '../render/drumRenderer';
+import { prepareComb } from '../render/comb';
 import { prepareRing } from '../render/ring';
 
 // What the app needs from the browser: WebGL2 with RGBA32F textures (the eigenmodes are stored in one and read with
@@ -21,6 +22,7 @@ export function checkSupport(canvas: HTMLCanvasElement): Support {
   try {
     prepareRenderer(gl);
     prepareRing(gl);
+    prepareComb(gl);
   } catch {
     return { ok: false, reason: "This GPU could not compile the drum's shaders." };
   }

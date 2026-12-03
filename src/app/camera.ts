@@ -123,3 +123,55 @@ export class CameraRig {
     return !this.settled;
   }
 }
+
+// A tilted camera that fits the given world points (x, y pairs at z = 0, and again lifted by zHead for the moving
+// membrane) inside rect inset by pad px: the eye distance is found by bisection on the projected bounds, then the
+// look-at point is shifted so the projection is centred.
+// With dist given, only the centring is done (several drums at one scale).
+export function fitView(r: Rect, pts: ArrayLike<number>, tilt = TILT, pad = 16, zHead = 0, dist?: number): Cam {
+  let x0 = Infinity, x1 = -Infinity, y0 = Infinity, y1 = -Infinity;
+  for (let i = 0; i < pts.length; i += 2) {
+    x0 = Math.min(x0, pts[i]);
+    x1 = Math.max(x1, pts[i]);
+    y0 = Math.min(y0, pts[i + 1]);
+    y1 = Math.max(y1, pts[i + 1]);
+  }
+  const R = Math.max(1e-6, 0.5 * Math.hypot(x1 - x0, y1 - y0));
+  const inner = { x: r.x + pad, y: r.y + pad, w: Math.max(1, r.w - 2 * pad), h: Math.max(1, r.h - 2 * pad) };
+  let cam: Cam = { tx: (x0 + x1) / 2, ty: (y0 + y1) / 2, dist: R, tilt };
+  const bounds = (c: Cam) => {
+    const vp = viewProj(c, r);
+    let a = Infinity, b = -Infinity, cMin = Infinity, d = -Infinity;
+    const step = Math.max(2, 2 * Math.floor(pts.length / 2 / 256));
+    for (let i = 0; i < pts.length; i += step)
+      for (const z of zHead ? [0, zHead] : [0]) {
+        const [px, py] = project(vp, r, pts[i], pts[i + 1], z);
+        a = Math.min(a, px);
+        b = Math.max(b, px);
+        cMin = Math.min(cMin, py);
+        d = Math.max(d, py);
+      }
+    return { a, b, c: cMin, d };
+  };
+  for (let pass = 0; pass < 2; pass++) {
+    let lo = 0.5 * R, hi = dist ?? 200 * R;
+    for (let k = 0; k < (dist ? 0 : 40); k++) {
+      const mid = Math.sqrt(lo * hi);
+      const q = bounds({ ...cam, dist: mid });
+      if (q.a >= inner.x && q.b <= inner.x + inner.w && q.c >= inner.y && q.d <= inner.y + inner.h) hi = mid;
+      else lo = mid;
+    }
+    cam = { ...cam, dist: hi };
+    // Centre the projection: shift the look-at point by the pixel offset, converted at the target's scale.
+    const q = bounds(cam);
+    const vp = viewProj(cam, r);
+    const p0 = project(vp, r, cam.tx, cam.ty);
+    const p1 = project(vp, r, cam.tx + 1, cam.ty);
+    const p2 = project(vp, r, cam.tx, cam.ty + 1);
+    const sx = p1[0] - p0[0], sy = p2[1] - p0[1];
+    const ex = (q.a + q.b) / 2 - (inner.x + inner.w / 2);
+    const ey = (q.c + q.d) / 2 - (inner.y + inner.h / 2);
+    cam = { ...cam, tx: cam.tx + (sx ? ex / sx : 0), ty: cam.ty + (sy ? ey / sy : 0) };
+  }
+  return cam;
+}

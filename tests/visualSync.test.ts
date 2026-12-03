@@ -140,4 +140,29 @@ describe('visual state mirrors the audio engine', () => {
     // Highest visual frequency stays far below the 30 Hz Nyquist rate of a 60 fps display.
     expect(F_VIS * (f[39] / f[0])).toBeLessThan(15);
   });
+
+  it('per-drum envelopes (the spectrum strip) are the sum of the voice envelopes of that drum', () => {
+    const visual = new VisualVoices(FS);
+    for (const [id, d] of Object.entries(drums)) visual.loadDrum(id, d.data);
+    const a = new PointLocator(drums.square.mesh).locate(0.31, 0.22)!;
+    const b = new PointLocator(drums.square.mesh).locate(0.7, 0.4)!;
+    const c = new PointLocator(drums.gwwA.mesh).locate(drums.gwwA.mesh.vertices[40], drums.gwwA.mesh.vertices[41])!;
+    visual.prepare(1, 'square', a.vertices, a.weights, 1);
+    visual.prepare(2, 'square', b.vertices, b.weights, 0.6);
+    visual.prepare(3, 'gwwA', c.vertices, c.weights, 1);
+    visual.started({ id: 1, frame: 4800, stole: false, stolenId: null, dropped: [] });
+    visual.started({ id: 2, frame: 9600, stole: false, stolenId: null, dropped: [] });
+    visual.started({ id: 3, frame: 9600, stole: false, stolenId: null, dropped: [] });
+    const sum = new Float32Array(40);
+    const e1 = new Float64Array(40), e2 = new Float64Array(40);
+    for (const t of [0.15, 0.25, 0.8]) {
+      visual.drumEnvelopes('square', t, sum);
+      const has1 = visual.envelope(1, t, e1);
+      const has2 = visual.envelope(2, t, e2);
+      for (let n = 0; n < 40; n++) {
+        const expected = (has1 ? e1[n] : 0) + (has2 ? e2[n] : 0);
+        expect(Math.abs(sum[n] - expected)).toBeLessThan(1e-6 * Math.max(1e-6, expected));
+      }
+    }
+  });
 });

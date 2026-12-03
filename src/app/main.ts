@@ -6,18 +6,21 @@ import { Drums } from './drums';
 import { createHearMode } from './hearMode';
 import { createIsoMode } from './isoMode';
 import { QualityGovernor, TIERS } from './quality';
+import { Labels } from './labels';
 import { Sound } from './sound';
+import { Strip } from './strip';
 import { springStep } from './spring';
 import { checkSupport } from './support';
 
 const state: AppState = {
   ready: false,
   error: '',
+  math: false,
   mode: '',
   drawErrors: [],
   draw: { drum: '', level: '', tilted: false, runs: [] },
   hear: { hiddenReady: false, investigation: null },
-  iso: { done: false },
+  iso: { done: false, view: 'pair', check: null },
   render: { pipeline: 'ldr', tier: 0, dpr: 1, bloomMips: 0, samples: 0, frameMs: 0, note: '', log: { at: [], work: [] } },
 };
 // debug.slowFrameMs: busy-waits that long in every rendered frame (the adaptive-quality check forces slow frames).
@@ -41,6 +44,28 @@ function main(): void {
   const sound = new Sound();
   exposed.__app.sound = sound;
   const drums = new Drums(gl, sound);
+  const strip = new Strip(gl, document.getElementById('strip')!);
+  const labels = new Labels(document.getElementById('labels')!);
+  // The math layer: every technical detail, one switch away. Remembered across visits.
+  const mathToggle = document.getElementById('math-toggle') as HTMLInputElement;
+  const setMath = (on: boolean) => {
+    state.math = on;
+    mathToggle.checked = on;
+    document.body.classList.toggle('math', on);
+    try {
+      localStorage.setItem('kac-math', on ? '1' : '0');
+    } catch {
+      // storage can be unavailable (private modes); the switch still works for this visit
+    }
+  };
+  let stored: string | null = null;
+  try {
+    stored = localStorage.getItem('kac-math');
+  } catch {
+    stored = null;
+  }
+  setMath(stored === '1');
+  mathToggle.addEventListener('change', () => setMath(mathToggle.checked));
   drums.reducedMotion = () => motion.matches;
   const statusEl = document.getElementById('status')!;
   const hintEl = document.getElementById('hint')!;
@@ -87,6 +112,10 @@ function main(): void {
     },
     side: document.getElementById('side')!,
     state,
+    strip,
+    labels,
+    stageRect: () => ({ x: 0, y: 0, w: cssW, h: Math.max(1, Math.min(cssH, strip.el.offsetTop - 8)) }),
+    math: () => state.math,
   };
 
   // Modes are built on first visit, so the first screen starts only the drawing workers.
@@ -191,7 +220,9 @@ function main(): void {
         lastPrune = now;
         sound.prune(sound.time(now));
       }
+      labels.begin();
       mode.frame(now);
+      labels.end();
       pipeline.end({ bloomMips: TIERS[quality.tier].bloomMips, time: motion.matches ? 0 : now / 1000, grain: true });
       firstFrameAt ??= performance.now();
       const log = state.render.log;
