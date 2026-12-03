@@ -13,6 +13,7 @@ import { mulberry32 } from '../spectral/rng';
 import { project, tilted, viewProj, withParallax, type Cam, type Rect } from './camera';
 import { COLORS, rgba, splitRect, type Ctx, type Mode } from './context';
 import { velocityOf, type Drum } from './drums';
+import { DUR, tween } from './motion';
 import { poolSize, SearchPool, SpectrumPool } from './pools';
 
 // Distance from (cx, cy) along direction th to the first boundary crossing.
@@ -54,6 +55,11 @@ export function createHearMode(ctx: Ctx): Mode {
   let morphs: (Float64Array | null)[] = [];
   let answer: { drum: Drum | null; outline: Float64Array; label: string } | null = null;
   let revealed: Float64Array | null = null;
+  let revealedAt = 0;
+  // Afterimages: recent outlines of each search, fading; a pulse when a search converges on a fit.
+  const trails: { pts: Float64Array; at: number }[][] = [];
+  const pulses: { i: number; at: number }[] = [];
+  const TRAIL_MS = 900;
   let cands: { label: string; outline: Float64Array; drum: Drum | null; fits: boolean | null; hidden: boolean; shown: boolean; rect: Rect; cam: Cam; vp: Mat4 }[] | null = null;
   let answerVp: Mat4 = new Float32Array(16);
   let run = 0;
@@ -65,6 +71,8 @@ export function createHearMode(ctx: Ctx): Mode {
     searches.cancelAll();
     spectra.cancelAll();
     morphs = [];
+    trails.length = 0;
+    pulses.length = 0;
     answer = null;
     revealed = null;
     cands = null;
@@ -146,9 +154,13 @@ export function createHearMode(ctx: Ctx): Mode {
             panel.searchStart(`S${e.index + 1}`, e.start, COLORS.searches[e.index]);
           } else if (e.type === 'progress') {
             panel.searchProgress(`S${e.index + 1}`, e.progress);
+            const now = performance.now();
+            const tr = (trails[e.index] ??= []);
+            if (morphs[e.index] && (!tr.length || now - tr[tr.length - 1].at > 120)) tr.push({ pts: morphs[e.index]!, at: now });
             morphs[e.index] = e.progress.outline;
           } else if (e.type === 'search-done') {
             panel.searchDone(e.run);
+            if (e.run.fits) pulses.push({ i: e.index, at: performance.now() });
             st.investigation!.fits.push(e.run.fits);
           } else if (e.type === 'conclusion') panel.conclusion(e.conclusion);
         },
@@ -212,6 +224,7 @@ export function createHearMode(ctx: Ctx): Mode {
     if (!answer) return;
     const a = shapeError(answer.outline, hidden.outline);
     revealed = a.aligned;
+    revealedAt = performance.now();
     ctx.status(`the true outline (dashed), best aligned over rotation, translation and reflection: area mismatch ${(100 * a.error).toFixed(2)}%`);
   };
 
@@ -236,7 +249,7 @@ export function createHearMode(ctx: Ctx): Mode {
     });
   };
 
-  const path = (o: ArrayLike<number>, vp: Mat4, r: Rect) => {
+  const path = (o: ArrayLike<number>, vp: Mat4, r: Rect, close = true) => {
     const c = ctx.ink;
     c.beginPath();
     for (let i = 0; i < o.length; i += 2) {
@@ -244,7 +257,7 @@ export function createHearMode(ctx: Ctx): Mode {
       if (i === 0) c.moveTo(x, y);
       else c.lineTo(x, y);
     }
-    c.closePath();
+    if (close) c.closePath();
   };
   const label = (text: string, r: Rect, color: string = COLORS.dim) => {
     const c = ctx.ink;
@@ -330,20 +343,41 @@ export function createHearMode(ctx: Ctx): Mode {
       const RR = answer?.drum ? answer.drum.renderer.radius : hidden?.t ? 0.8 * answerViewRadius(hidden.t) : 1;
       answerVp = viewProj(withParallax(tilted(ans, ce[0], ce[1], RR), par), ans);
       if (answer?.drum) ctx.drums.draw(answer.drum, answerVp, ans, cssH, t, { dpr, amplitude: amp });
+      const reduced = ctx.reducedMotion();
       morphs.forEach((o, i) => {
         if (!o) return;
         c.strokeStyle = COLORS.searches[i];
-        c.lineWidth = 2;
+        const tr = trails[i] ?? [];
+        while (tr.length && now - tr[0].at > TRAIL_MS) tr.shift();
+        if (!reduced)
+          for (const g of tr) {
+            c.globalAlpha = 0.28 * (1 - (now - g.at) / TRAIL_MS);
+            c.lineWidth = 1;
+            path(g.pts, answerVp, ans);
+            c.stroke();
+          }
+        const p = pulses.find((q) => q.i === i);
+        const u = p ? (now - p.at) / DUR.slow : 1;
         c.globalAlpha = 0.9;
+        c.lineWidth = 2;
+        if (u < 1 && !reduced) {
+          c.shadowColor = COLORS.searches[i];
+          c.shadowBlur = 18 * (1 - u);
+          c.lineWidth = 2 + 4 * (1 - u);
+        }
         path(o, answerVp, ans);
         c.stroke();
+        c.shadowBlur = 0;
         c.globalAlpha = 1;
       });
       if (revealed) {
+        // The true outline traces itself.
+        const f = reduced ? 1 : tween(revealedAt, 1200, now);
+        const n = Math.max(2, Math.round((f * revealed.length) / 2));
         c.strokeStyle = rgba(COLORS.truth, 0.95);
         c.lineWidth = 2;
         c.setLineDash([7, 6]);
-        path(revealed, answerVp, ans);
+        path(revealed.subarray(0, 2 * n), answerVp, ans, f >= 1);
         c.stroke();
         c.setLineDash([]);
       }

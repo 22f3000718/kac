@@ -1,4 +1,5 @@
 import { prepareRenderer } from '../render/drumRenderer';
+import { prepareRing } from '../render/ring';
 
 // What the app needs from the browser: WebGL2 with RGBA32F textures (the eigenmodes are stored in one and read with
 // texelFetch, core WebGL2), its shaders compiling, and AudioWorklet for the synthesizer. Float render targets
@@ -19,6 +20,7 @@ export function checkSupport(canvas: HTMLCanvasElement): Support {
   if (err !== gl.NO_ERROR) return { ok: false, reason: 'This GPU cannot store 32-bit float textures, which hold the vibration modes.' };
   try {
     prepareRenderer(gl);
+    prepareRing(gl);
   } catch {
     return { ok: false, reason: "This GPU could not compile the drum's shaders." };
   }

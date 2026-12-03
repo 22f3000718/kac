@@ -2,6 +2,7 @@ import type { DrumData } from '../audio/dsp/modal';
 import { boundaryEdges, boundaryVertexMask, type Mesh } from '../spectral/mesh';
 import { compileProgram, invert, uniforms, type Mat4 } from './gl';
 import { packModes, type ModePack } from './modePack';
+import { rimParameter } from './rimParam';
 import { vertexGradients } from './vertexGradients';
 import { DRUM_FS, DRUM_VS, MAX_MODE_TEXELS, PROBE_FS, PROBE_VS, RIM_FS, RIM_VS } from './shaders';
 
@@ -53,6 +54,8 @@ export interface DrawOptions {
   output?: 0 | 1; // 0: linear HDR (post-processed); 1 (default): tone-mapped sRGB
   emissive?: number; // nodal-line radiance (default 1.6)
   contours?: number; // iso-height line strength (default 0)
+  flood?: [number, number, number, number]; // (x, y, radius, edge) world units: drawn only within radius of (x, y)
+  fade?: number; // overall opacity (default 1)
 }
 
 export interface RimOptions {
@@ -61,6 +64,7 @@ export interface RimOptions {
   color: [number, number, number];
   depthBias?: number; // NDC
   debug?: boolean;
+  reveal?: number; // 0..1: draw the rim up to this fraction of its length from its origin (setRimOrigin)
 }
 
 // One drum on the GPU: positions, triangle indices and the packed eigenvectors are uploaded once.
@@ -75,6 +79,8 @@ export class DrumRenderer {
   private readonly corners: number;
   private readonly rimVao: WebGLVertexArrayObject;
   private readonly rimEdges: number;
+  private readonly rimEnds: Int32Array;
+  private readonly rimSBuf: WebGLBuffer;
   private readonly buffers: WebGLBuffer[] = [];
   readonly modeMax: Float64Array; // max_v |phi_n(v)|
 
@@ -147,6 +153,13 @@ export class DrumRenderer {
     gl.enableVertexAttribArray(1);
     gl.vertexAttribPointer(1, 2, gl.FLOAT, false, 16, 8);
     gl.vertexAttribDivisor(1, 1);
+    this.rimEnds = be;
+    this.rimSBuf = this.track(gl.createBuffer()!);
+    gl.bindBuffer(gl.ARRAY_BUFFER, this.rimSBuf);
+    gl.bufferData(gl.ARRAY_BUFFER, rimParameter(v, be, this.center[0], this.center[1] - 1e9), gl.STATIC_DRAW);
+    gl.enableVertexAttribArray(2);
+    gl.vertexAttribPointer(2, 2, gl.FLOAT, false, 0, 0);
+    gl.vertexAttribDivisor(2, 1);
     gl.bindVertexArray(null);
     this.modeMax = new Float64Array(data.nModes);
     for (let v = 0; v < data.nVertices; v++) for (let n = 0; n < data.nModes; n++) this.modeMax[n] = Math.max(this.modeMax[n], Math.abs(data.rows[v * data.nModes + n]));
@@ -164,6 +177,13 @@ export class DrumRenderer {
     this.texture = upload(this.pack.data);
     const g = vertexGradients(mesh, data.rows, data.nModes);
     this.gradTex = [g.gx, g.gy].map((rows) => upload(packModes(rows, data.nVertices, data.nModes, this.pack.width).data));
+  }
+
+  // Where the rim's arc-length parameter starts (the boundary vertex nearest to (x, y)).
+  setRimOrigin(x: number, y: number): void {
+    const gl = this.gl;
+    gl.bindBuffer(gl.ARRAY_BUFFER, this.rimSBuf);
+    gl.bufferData(gl.ARRAY_BUFFER, rimParameter(this.mesh.vertices, this.rimEnds, x, y), gl.STATIC_DRAW);
   }
 
   private track(b: WebGLBuffer): WebGLBuffer {
@@ -210,15 +230,21 @@ export class DrumRenderer {
     gl.uniform1i(u.uOutput, o.output ?? 1);
     gl.uniform1f(u.uEmissive, o.emissive ?? 1.6);
     gl.uniform1f(u.uContours, o.contours ?? 0);
+    gl.uniform4fv(u.uFlood, o.flood ?? [0, 0, -1, 0]);
+    gl.uniform1f(u.uFade, o.fade ?? 1);
     gl.uniform1f(u.uHeight, o.height);
     gl.uniform1f(u.uLineHalfWidth, o.lineHalfWidth);
     gl.uniform1f(u.uLineGain, o.lineGain);
     gl.uniform1f(u.uTint, o.tint);
     gl.uniform1i(u.uDebug, o.debug ? 1 : 0);
     gl.uniform1f(u.uZeroEps, this.zeroEps(field));
+    // Premultiplied output: alpha below 1 only while fading or flooding in.
+    gl.enable(gl.BLEND);
+    gl.blendFunc(gl.ONE, gl.ONE_MINUS_SRC_ALPHA);
     gl.bindVertexArray(this.vao);
     gl.drawArrays(gl.TRIANGLES, 0, this.corners);
     gl.bindVertexArray(null);
+    gl.disable(gl.BLEND);
   }
 
   // The boundary as a line of constant pixel width, independent of the field. Blends over what is drawn (premultiplied).
@@ -232,6 +258,7 @@ export class DrumRenderer {
     gl.uniform1f(u.uDepthBias, o.depthBias ?? 0);
     gl.uniform3f(u.uColor, ...o.color);
     gl.uniform1i(u.uDebug, o.debug ? 1 : 0);
+    gl.uniform1f(u.uReveal, o.reveal ?? 1);
     gl.enable(gl.BLEND);
     gl.blendFunc(gl.ONE, gl.ONE_MINUS_SRC_ALPHA);
     gl.depthMask(false);

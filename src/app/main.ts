@@ -25,6 +25,7 @@ const exposed = window as unknown as { __app: AppState & { sound?: Sound; debug:
 exposed.__app = Object.assign(state, { debug: { slowFrameMs: 0 } });
 
 function main(): void {
+  const motion = matchMedia('(prefers-reduced-motion: reduce)');
   const canvas = document.getElementById('gl') as HTMLCanvasElement;
   const inkCanvas = document.getElementById('ink') as HTMLCanvasElement;
   const support = checkSupport(canvas);
@@ -40,9 +41,9 @@ function main(): void {
   const sound = new Sound();
   exposed.__app.sound = sound;
   const drums = new Drums(gl, sound);
+  drums.reducedMotion = () => motion.matches;
   const statusEl = document.getElementById('status')!;
   const hintEl = document.getElementById('hint')!;
-  const motion = matchMedia('(prefers-reduced-motion: reduce)');
   const repo = import.meta.env.VITE_REPO_URL as string | undefined;
   const source = document.getElementById('source') as HTMLAnchorElement;
   if (repo) source.href = `${repo.replace(/\/$/, '')}/blob/main/docs/BUILT_WITH_CLAUDE.md`;
@@ -143,8 +144,15 @@ function main(): void {
     mode.enter();
     requestAnimationFrame(resize);
   };
-  for (const b of document.querySelectorAll<HTMLButtonElement>('nav.modes button')) b.onclick = () => setMode(b.dataset.mode!);
-  window.addEventListener('hashchange', () => setMode(location.hash.slice(1)));
+  // Mode switches crossfade through the View Transitions API where it exists; otherwise they are instant.
+  const switchMode = (name: string) => {
+    if (name === state.mode) return;
+    const doc = document as Document & { startViewTransition?: (cb: () => void) => unknown };
+    if (doc.startViewTransition) doc.startViewTransition(() => setMode(name));
+    else setMode(name);
+  };
+  for (const b of document.querySelectorAll<HTMLButtonElement>('nav.modes button')) b.onclick = () => switchMode(b.dataset.mode!);
+  window.addEventListener('hashchange', () => switchMode(location.hash.slice(1) || 'draw'));
 
   const local = (ev: PointerEvent): [number, number] => {
     const r = canvas.getBoundingClientRect();

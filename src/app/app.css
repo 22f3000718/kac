@@ -43,9 +43,11 @@ nav.modes button[aria-selected='true'] { background: #13233a; color: var(--ink);
 #stage canvas { position: absolute; inset: 0; width: 100%; height: 100%; display: block; }
 #gl { touch-action: none; }
 #ink { pointer-events: none; }
-.hint { position: absolute; left: 50%; top: 42%; transform: translate(-50%, -50%); font: 300 32px/1.2 var(--sans); color: var(--ink); opacity: 0.85; pointer-events: none; text-align: center; transition: opacity 0.6s; }
+.hint { position: absolute; left: 50%; bottom: 7%; transform: translateX(-50%); font: 300 32px/1.2 var(--sans); color: var(--ink); opacity: 0.85; pointer-events: none; text-align: center; transition: opacity 0.6s; }
 .hint small { display: block; font-size: 14px; color: var(--dim); margin-top: var(--s1); }
 .hint.gone { opacity: 0; }
+.toast { position: absolute; left: 0; right: 0; bottom: 7%; margin: 0 auto; width: fit-content; max-width: min(28em, calc(100% - 24px)); padding: 8px 14px; border-radius: 10px; background: rgba(28, 10, 14, 0.88); border: 1px solid rgba(240, 162, 143, 0.35); color: #ffc9bd; font: 500 15px/1.35 var(--sans); pointer-events: none; }
+::view-transition-old(root), ::view-transition-new(root) { animation-duration: 240ms; }
 
 #side { width: 380px; border-left: 1px solid var(--line); background: #060910; display: flex; flex-direction: column; min-height: 0; }
 .side-box { display: flex; flex-direction: column; flex: 1; min-height: 0; }

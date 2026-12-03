@@ -104,6 +104,8 @@ uniform int uOutput; // 0: linear HDR for the post-processing pipeline; 1: tone-
 uniform vec3 uEye; // camera position, world units
 uniform float uEmissive; // nodal-line radiance, linear (above 1 it blooms)
 uniform float uContours; // strength of the faint iso-height lines
+uniform vec4 uFlood; // (x, y, radius, edge width) in world units: the membrane floods in from (x, y); radius < 0: off
+uniform float uFade; // overall opacity (intro fade-up), premultiplied output
 out vec4 outColor;
 ${TONEMAP}
 
@@ -190,8 +192,15 @@ void main() {
   // Nodal lines are emissive: in the HDR pipeline they exceed 1 and bloom; there is no shader halo, which would be cut
   // at triangle edges (the distance is only defined inside triangles that carry part of the zero set).
   col += uLineGain * core * vec3(0.10, 0.72, 1.0) * uEmissive;
+  float a = uFade;
+  if (uFlood.z >= 0.0) {
+    float dd = length(vWorld.xy - uFlood.xy);
+    a *= 1.0 - smoothstep(uFlood.z - uFlood.w, uFlood.z, dd);
+    col += vec3(0.10, 0.72, 1.0) * 1.6 * exp(-abs(dd - uFlood.z) / max(uFlood.w * 0.35, 1e-4)) * step(dd, uFlood.z); // the flood's leading edge glows
+  }
+  if (a <= 0.003) discard;
   if (uOutput == 1) col = srgbEncode(acesFilmic(col));
-  outColor = vec4(col, 1.0);
+  outColor = vec4(col * a, a);
 }
 `;
 
@@ -202,13 +211,16 @@ export const RIM_VS = /* glsl */ `#version 300 es
 precision highp float;
 layout(location = 0) in vec2 aA;
 layout(location = 1) in vec2 aB;
+layout(location = 2) in vec2 aS; // arc-length parameter (0..1 around the loop) at a and b
 uniform mat4 uViewProj;
 uniform vec2 uViewport; // px
 uniform float uHalfWidth; // px
 uniform float uDepthBias; // NDC, pulls the rim in front of the membrane edge it sits on
 out vec2 vLocal; // (along, across) in px from the segment start
 flat out float vLen;
+flat out vec2 vS;
 void main() {
+  vS = aS;
   float t = float(gl_VertexID & 1);
   float s = (gl_VertexID & 2) == 0 ? -1.0 : 1.0;
   vec4 ca = uViewProj * vec4(aA, 0.0, 1.0);
@@ -233,16 +245,24 @@ export const RIM_FS = /* glsl */ `#version 300 es
 precision highp float;
 in vec2 vLocal;
 flat in float vLen;
+flat in vec2 vS;
 uniform float uHalfWidth;
 uniform vec3 uColor;
 uniform int uDebug; // 1: coverage to red only
+uniform float uReveal; // the rim is drawn where its arc-length parameter is below this (1: all of it)
 out vec4 outColor;
 void main() {
   float along = max(max(-vLocal.x, vLocal.x - vLen), 0.0);
   float d = length(vec2(along, vLocal.y));
   float cov = 1.0 - smoothstep(uHalfWidth - 0.5, uHalfWidth + 0.5, d);
+  vec3 col = uColor;
+  if (uReveal < 1.0) {
+    float s = mix(vS.x, vS.y, clamp(vLocal.x / max(vLen, 1e-6), 0.0, 1.0));
+    cov *= 1.0 - smoothstep(uReveal - 0.004, uReveal, s);
+    col *= 1.0 + 3.0 * exp(-(uReveal - s) / 0.03); // a bright head where the light is drawing
+  }
   if (cov <= 0.0) discard;
-  outColor = uDebug == 1 ? vec4(cov, 0.0, 0.0, cov) : vec4(uColor * cov, cov); // premultiplied
+  outColor = uDebug == 1 ? vec4(cov, 0.0, 0.0, cov) : vec4(col * cov, cov); // premultiplied
 }
 `;
 
@@ -269,5 +289,40 @@ flat in vec2 vSums;
 out vec4 outColor;
 void main() {
   outColor = vec4(vSums, 0.0, 1.0);
+}
+`;
+
+// A decorative glow ring on the plane z = 0 (strike feedback), drawn additively on top: a quad of half-size uRadius
+// world units around uCenter; the ring's width is in pixels.
+export const RING_VS = /* glsl */ `#version 300 es
+precision highp float;
+uniform mat4 uViewProj;
+uniform vec2 uCenter;
+uniform float uRadius;
+out vec2 vP;
+void main() {
+  vec2 c = vec2(float(gl_VertexID & 1), float((gl_VertexID >> 1) & 1)) * 2.0 - 1.0;
+  vP = c * uRadius * 1.25;
+  gl_Position = uViewProj * vec4(uCenter + vP, 0.0, 1.0);
+}
+`;
+
+export const RING_FS = /* glsl */ `#version 300 es
+precision highp float;
+in vec2 vP;
+uniform float uRadius;
+uniform float uWidth; // px
+uniform vec3 uColor; // premultiplied radiance
+uniform int uOutput;
+out vec4 outColor;
+${TONEMAP}
+void main() {
+  float r = length(vP);
+  float px = max(fwidth(r), 1e-6);
+  float d = abs(r - uRadius) / px;
+  float a = exp(-d * d / (uWidth * uWidth)) + 0.25 * exp(-d / (6.0 * uWidth)) * step(r, uRadius);
+  vec3 c = uColor * a;
+  if (uOutput == 1) c = srgbEncode(acesFilmic(c));
+  outColor = vec4(c, 0.0);
 }
 `;

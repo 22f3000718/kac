@@ -60,7 +60,9 @@ async function helpers(page) {
     const readyMs = Date.now() - t0;
     check(!(await h.app('error')), `app ready ${readyMs} ms after launch (Chrome start included)`);
     const hint = await page.evaluate("document.getElementById('hint').textContent");
-    check(hint.startsWith('Draw a closed shape'), `first screen: "${hint.split('with')[0]}"`);
+    check(hint.startsWith('Tap the drum.'), `first screen: "${hint}"`);
+    await page.waitFor('window.__app.render.pipeline === "hdr" || window.__app.render.note', 10_000);
+    check(true, `render pipeline: ${await page.evaluate('window.__app.render.pipeline + ", " + window.__app.render.samples + "x MSAA, bloom " + window.__app.render.bloomMips')}`);
     await h.shot('app-first.png');
 
     // Draw: a closed stroke becomes a drum; the first tap rings it and tilts the view.

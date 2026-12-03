@@ -3,10 +3,12 @@ import type { DrumJobDone } from '../draw/protocol';
 import { inradius, signedArea } from '../geom/polygon';
 import { PointLocator } from '../geom/locator';
 import { DrumRenderer } from '../render/drumRenderer';
+import { drawRing } from '../render/ring';
 import type { Mat4 } from '../render/gl';
 import { MAX_MODE_TEXELS } from '../render/shaders';
 import type { Mesh } from '../spectral/mesh';
 import { pick, type Rect } from './camera';
+import { easeOut } from './motion';
 import type { Sound } from './sound';
 
 const NC = 4 * MAX_MODE_TEXELS;
@@ -24,12 +26,27 @@ export interface Drum {
   size: number; // inradius
   phiRms: number; // rms of a normalized mode (int phi^2 = 1) over the drum: 1 / sqrt(area)
   peak: number; // loudest level of the current ring, for the height and colour scale
+  rings: { x: number; y: number; t0: number }[]; // strike glows (decorative), performance.now() times
 }
+
+export interface DrawLook {
+  dpr: number;
+  amplitude: number;
+  tint?: number;
+  idle?: number; // 0..1: a slow breathing of mode 1 while the drum is silent (visual only)
+  fade?: number;
+  reveal?: number; // rim drawn up to this fraction of its length
+  flood?: [number, number, number, number];
+}
+
+const RING_MS = 320;
+const BREATH_S = 4.2;
 
 // Drums on screen, shared by the modes: install from a solve, draw into a rect with any camera, strike by pointer.
 export class Drums {
   readonly map = new Map<string, Drum>();
   hdr = false; // set by the shell: the scene goes through the HDR pipeline (linear output, emissive lines)
+  reducedMotion = () => false;
   constructor(
     private readonly gl: WebGL2RenderingContext,
     private readonly sound: Sound,
@@ -41,7 +58,7 @@ export class Drums {
     this.map.get(id)?.renderer.dispose();
     this.sound.load(id, d0);
     const ins = inradius(outline);
-    const d: Drum = { id, mesh, data: d0, renderer: new DrumRenderer(this.gl, mesh, d0), locator: new PointLocator(mesh), f1: modeFrequency(r.values[0]), disp: new Float32Array(NC), field: new Float32Array(NC), center: [ins.x, ins.y], size: ins.r, phiRms: 1 / Math.sqrt(Math.abs(signedArea(outline))), peak: 0 };
+    const d: Drum = { id, mesh, data: d0, renderer: new DrumRenderer(this.gl, mesh, d0), locator: new PointLocator(mesh), f1: modeFrequency(r.values[0]), disp: new Float32Array(NC), field: new Float32Array(NC), center: [ins.x, ins.y], size: ins.r, phiRms: 1 / Math.sqrt(Math.abs(signedArea(outline))), peak: 0, rings: this.map.get(id)?.rings ?? [] };
     this.map.set(id, d);
     return d;
   }
@@ -59,21 +76,41 @@ export class Drums {
   }
 
   // Draws a drum into `r` (CSS px) of a canvas `cssH` tall.
-  draw(d: Drum, vp: Mat4, r: Rect, cssH: number, t: number, o: { dpr: number; amplitude: number; tint?: number }): void {
+  draw(d: Drum, vp: Mat4, r: Rect, cssH: number, t: number, o: DrawLook): void {
     const gl = this.gl;
     const level = this.sound.coefficients(d.id, t, d.disp);
     d.field.set(d.disp);
     // The displacement u = sum c_n phi_n is about level * phiRms in size. Scaled by the ring's peak, the membrane rises to
     // about 0.22 of its radius at the strike and settles as the sound decays.
     if (level > d.peak || level < 0.02 * d.peak) d.peak = level;
-    const norm = d.peak > 0 ? 1 / (d.peak * d.phiRms) : 0;
+    let height = d.peak > 0 ? (o.amplitude * 0.22 * d.renderer.radius) / (d.peak * d.phiRms) : 0;
+    let tint = d.peak > 0 ? (o.tint ?? 0.9) / (d.peak * d.phiRms) : 0;
+    // Idle breathing of mode 1 while silent: a slow, small rise and fall (visual only, no sound). Mode 1 has no
+    // interior nodal line, so nothing else is drawn.
+    if ((o.idle ?? 0) > 0 && level === 0 && !this.reducedMotion()) {
+      const m1 = d.renderer.modeMax[0] || 1;
+      d.disp.fill(0);
+      d.field.fill(0);
+      d.disp[0] = o.idle! * Math.sin((2 * Math.PI * performance.now()) / 1000 / BREATH_S);
+      height = (o.amplitude * 0.22 * d.renderer.radius) / m1;
+      tint = 0.6 / m1;
+    }
     const dpr = o.dpr;
     const w = Math.round(r.w * dpr);
     const h = Math.round(r.h * dpr);
     gl.viewport(Math.round(r.x * dpr), Math.round((cssH - r.y - r.h) * dpr), w, h);
     const hdr = this.hdr;
-    d.renderer.draw(vp, d.disp, d.field, { height: o.amplitude * 0.22 * d.renderer.radius * norm, lineHalfWidth: 0.9 * dpr, lineGain: Math.min(1, level / 0.03), tint: (o.tint ?? 0.9) * norm, output: hdr ? 0 : 1, emissive: hdr ? 3.2 : 1.6, contours: 1 });
-    d.renderer.drawRim(vp, { viewport: [w, h], halfWidth: 1.1 * dpr, color: hdr ? [0.16, 0.55, 1.1] : [0.52, 0.74, 0.95], depthBias: 2e-4 });
+    d.renderer.draw(vp, d.disp, d.field, { height, lineHalfWidth: 0.9 * dpr, lineGain: Math.min(1, level / 0.03), tint, output: hdr ? 0 : 1, emissive: hdr ? 3.2 : 1.6, contours: 1, fade: o.fade, flood: o.flood });
+    if ((o.reveal ?? 1) > 0) d.renderer.drawRim(vp, { viewport: [w, h], halfWidth: 1.1 * dpr, color: hdr ? [0.16, 0.55, 1.1] : [0.52, 0.74, 0.95], depthBias: 2e-4, reveal: o.reveal });
+    // Strike glows: a short ring at the tap point, separate from the physics.
+    const now = performance.now();
+    while (d.rings.length && now - d.rings[0].t0 > RING_MS) d.rings.shift();
+    for (const g of d.rings) {
+      const u = (now - g.t0) / RING_MS;
+      const R = d.renderer.radius * (this.reducedMotion() ? 0.12 : 0.03 + 0.2 * easeOut(u));
+      const k = (1 - u) * (1 - u) * (hdr ? 2.4 : 0.8);
+      drawRing(gl, vp, g.x, g.y, R, 1.2 * dpr, [1.0 * k, 0.86 * k, 0.72 * k], hdr ? 0 : 1); // warm white: not a nodal line
+    }
   }
 
   // Pointer at CSS (x, y) in rect r seen through vp: strikes the drum if the ray hits it.
@@ -86,6 +123,7 @@ export class Drums {
   strikeWorld(d: Drum, X: number, Y: number, velocity: number, time = performance.now()): boolean {
     const hit = d.locator.locate(X, Y);
     if (!hit) return false;
+    d.rings.push({ x: X, y: Y, t0: performance.now() });
     void this.sound.strike(d.id, hit, velocity, time);
     return true;
   }
