@@ -175,7 +175,7 @@ export class DrumRenderer {
       return tex;
     };
     this.texture = upload(this.pack.data);
-    const g = vertexGradients(mesh, data.rows, data.nModes);
+    const g = data.grads ?? vertexGradients(mesh, data.rows, data.nModes);
     this.gradTex = [g.gx, g.gy].map((rows) => upload(packModes(rows, data.nVertices, data.nModes, this.pack.width).data));
   }
 

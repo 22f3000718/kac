@@ -24,7 +24,10 @@
     "first-load": "node scripts/first-load.mjs",
     "perf:app": "node scripts/app-perf.mjs",
     "screens": "node scripts/screens.mjs",
-    "fonts": "node scripts/subset-fonts.mjs"
+    "fonts": "node scripts/subset-fonts.mjs",
+    "check:layout": "node scripts/layout-check.mjs",
+    "size": "node scripts/bundle-size.mjs",
+    "clips": "node scripts/record-clips.mjs"
   },
   "devDependencies": {
     "@types/node": "^26.6.11",

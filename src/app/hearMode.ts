@@ -8,7 +8,7 @@ import { InvestigatorPanel } from '../investigator/panel';
 import { REFERENCE_SEED, SCORING_SEED } from '../investigator/reference';
 import { answerViewRadius, hiddenDrumParams } from '../mystery/request';
 import type { Mat4 } from '../render/gl';
-import { fitView, project, viewProj, withParallax, type Cam, type Rect } from './camera';
+import { fitView, project, projectAll, viewProj, withParallax, type Cam, type Rect } from './camera';
 import { COLORS, rgba, SEARCH_STYLES, type Ctx, type Mode } from './context';
 import { velocityOf, type Drum } from './drums';
 import { DUR, tween } from './motion';
@@ -74,6 +74,7 @@ export function createHearMode(ctx: Ctx): Mode {
     btn.investigate.hidden = s !== 2;
     btn.reveal.hidden = s !== 3;
     btn.next.className = s === 4 ? 'btn primary' : 'btn';
+    ctx.sheet(['', 'Step 1 of 3 · Listen to the hidden drum', 'Step 2 of 3 · Investigate its shape', 'Step 3 of 3 · Reveal the true outline', 'Revealed · the true outline is dashed'][s]);
   };
 
   const reset = () => {
@@ -147,6 +148,7 @@ export function createHearMode(ctx: Ctx): Mode {
     st.investigation = { kind: 'mystery', done: false, verdict: null, fits: [], ms: 0, error: '' };
     panel.reset('Investigating', 'From the spectrum alone: area and perimeter from the heat trace, then three searches from different near-circle starts, in parallel. A shape fits when its first 20 eigenvalues match to 0.1% rms.', 'Three searches reshape a drum until it sounds like the hidden one.');
     ctx.status('three searches running');
+    ctx.sheet('Step 2 of 3 · Three searches running…');
     const done = () => {
       btn.investigate.disabled = false;
       btn.investigate.textContent = 'Investigate';
@@ -184,6 +186,7 @@ export function createHearMode(ctx: Ctx): Mode {
       if (answer.drum) cam = fitView({ ...hero, h: hero.h - LABEL_BAND }, best.outline, 0.85, 20, 0.22 * answer.drum.renderer.radius);
       Object.assign(st.investigation, { done: true, verdict: report.verdict as Verdict, ms: performance.now() - t0 });
       setStep(3);
+      ctx.sheet(`${VERDICT_TEXT[report.verdict]} · Step 3: Reveal`);
       ctx.status(`${VERDICT_TEXT[report.verdict]} · ${(st.investigation.ms / 1000).toFixed(1)} s`);
     } catch (e) {
       done();
@@ -347,5 +350,11 @@ export function createHearMode(ctx: Ctx): Mode {
     },
     move() {},
     up() {},
+    shapes() {
+      const out = morphs.filter((o): o is Float64Array => !!o).map((o) => projectAll(vp, hero, o));
+      if (answer) out.push(projectAll(vp, hero, answer.outline));
+      if (revealed) out.push(projectAll(vp, hero, revealed));
+      return out;
+    },
   };
 }

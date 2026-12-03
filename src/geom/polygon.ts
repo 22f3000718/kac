@@ -239,13 +239,24 @@ export function inradius(p: ArrayLike<number>): { r: number; x: number; y: numbe
     y1 = Math.max(y1, p[2 * i + 1]);
   }
   const G = 48;
+  // Only the six largest grid distances seed the refinement. A distance is a minimum over the edges, so a partial
+  // minimum is an upper bound: once it falls below the sixth largest so far, the point cannot be among the six, and its
+  // distance is not finished. The result is the same as computing every distance.
   const cands: { r: number; x: number; y: number }[] = [];
+  const top: number[] = []; // the six largest distances so far, ascending
   for (let j = 0; j < G; j++) {
     for (let i = 0; i < G; i++) {
       const x = x0 + ((i + 0.5) / G) * (x1 - x0);
       const y = y0 + ((j + 0.5) / G) * (y1 - y0);
       if (!pointInPolygon(p, x, y)) continue;
-      cands.push({ r: distanceToBoundary(p, x, y), x, y });
+      const bound = top.length < 6 ? -Infinity : top[0];
+      let d = Infinity;
+      for (let a = 0, b = n - 1; a < n && d >= bound; b = a++) d = Math.min(d, distanceToSegment(x, y, p[2 * b], p[2 * b + 1], p[2 * a], p[2 * a + 1]));
+      if (d < bound) continue;
+      cands.push({ r: d, x, y });
+      top.push(d);
+      top.sort((u, v) => u - v);
+      if (top.length > 6) top.shift();
     }
   }
   cands.sort((a, b) => b.r - a.r);

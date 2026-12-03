@@ -75,6 +75,7 @@ async function ringing(dpr) {
     console.log(`  main-thread work per frame: median ${q(s.work, 0.5).toFixed(2)} ms, p95 ${q(s.work, 0.95).toFixed(2)} ms, max ${Math.max(...s.work).toFixed(2)} ms`);
     console.log(`  tap to sound excluding device output: median ${q(lat, 0.5).toFixed(1)} ms, max ${Math.max(...lat).toFixed(1)} ms (${s.taps.length} taps)`);
     console.log(`  long tasks over 50 ms since the stroke began: ${s.long.length}${s.long.length ? ` (${s.long.map((e) => e.ms.toFixed(0)).join(', ')} ms)` : ''}`);
+    console.log(`  main-thread steps over 8 ms: ${(await page.evaluate('JSON.stringify(window.__app.slow.map((e) => e.what + " " + e.ms.toFixed(0)))'))}`);
     return { fps, s, lat };
   } finally {
     await page.close();
@@ -87,6 +88,56 @@ check(one.fps >= 57, `DPR 1: ${one.fps.toFixed(1)} fps rendered (target 60)`);
 check(q(one.lat, 0.5) < 20, `DPR 1: tap to sound median ${q(one.lat, 0.5).toFixed(1)} ms (M3: 16.8 ms)`);
 const two = await ringing(2);
 check(two.fps >= 57 || two.s.render.tier > 0, `DPR 2: ${two.fps.toFixed(1)} fps at tier ${two.s.render.tier}`);
+
+// Long tasks during interaction: drawing, tapping and mode switches (first visits included), after the page has
+// settled (audio is built in idle time once the intro has played). PerformanceObserver 'longtask', with
+// long-animation-frame entries for attribution.
+{
+  const { page, r, mouse, tap } = await open(1);
+  try {
+    await page.evaluate(`(() => { const f = []; Object.defineProperty(window, '__loaf', { value: f }); new PerformanceObserver((l) => { for (const e of l.getEntries()) if (e.duration > 50) f.push({ start: e.startTime, ms: e.duration, scripts: e.scripts.map((s) => (s.invoker || '') + ' ' + Math.round(s.duration) + ' ms') }); }).observe({ type: 'long-animation-frame' }); })()`);
+    await sleep(4000);
+    const t0 = await page.evaluate('performance.now()');
+    const marks = [];
+    const mark = async (what) => marks.push({ what, at: await page.evaluate('performance.now()') });
+    const click = (sel) => page.evaluate(`document.querySelector(${JSON.stringify(sel)}).click()`);
+    const cx = r.x + r.w / 2 - 250, cy = r.y + r.h / 2;
+    await mark('drawing');
+    await mouse('mouseMoved', cx + 170, cy, 0);
+    await mouse('mousePressed', cx + 170, cy);
+    for (let i = 1; i <= 64; i++) await mouse('mouseMoved', cx + 170 * Math.cos((2 * Math.PI * i) / 64), cy + 130 * Math.sin((2 * Math.PI * i) / 64));
+    await mouse('mouseReleased', cx + 170, cy);
+    await page.waitFor('window.__app.draw.level === "fine"', 30_000);
+    await mark('tapping');
+    for (let i = 0; i < 10; i++) {
+      await tap(cx + 40 * Math.cos(i), cy + 30 * Math.sin(i));
+      await sleep(120);
+    }
+    await mark('switch to hear (first visit)');
+    await click('[data-mode="hear"]');
+    await page.waitFor('window.__app.hear.hiddenReady', 60_000);
+    await mark('switch to iso (first visit)');
+    await click('[data-mode="iso"]');
+    await page.waitFor('window.__app.iso.done', 60_000);
+    await click('#strike-both');
+    await sleep(300);
+    await mark('switch draw, hear, iso again');
+    for (const m of ['draw', 'hear', 'iso', 'draw']) {
+      await click(`[data-mode="${m}"]`);
+      await sleep(600);
+    }
+    const end = await page.evaluate('performance.now()');
+    const long = await page.evaluate(`window.__longTasks.filter((e) => e.start >= ${t0})`);
+    const loaf = await page.evaluate(`window.__loaf.filter((e) => e.start >= ${t0})`);
+    const phase = (t) => [...marks].reverse().find((m) => m.at <= t)?.what ?? 'before';
+    console.log(`interaction (${((end - t0) / 1000).toFixed(1)} s: ${marks.map((m) => m.what).join(', ')}): long tasks over 50 ms: ${long.length}${long.length ? ` (${long.map((e) => `${e.ms.toFixed(0)} ms during ${phase(e.start)}`).join('; ')})` : ''}`);
+    for (const f of loaf) console.log(`  long frame ${f.ms.toFixed(0)} ms during ${phase(f.start)}: ${f.scripts.join(', ')}`);
+    console.log(`  main-thread steps over 8 ms: ${(await page.evaluate(`JSON.stringify(window.__app.slow.filter((e) => e.at >= ${t0}).map((e) => e.what + ' ' + e.ms.toFixed(0)))`))}`);
+    check(long.length === 0, 'no long task over 50 ms during drawing, tapping and mode switches');
+  } finally {
+    await page.close();
+  }
+}
 
 // Forced slow frames: 45 ms of busy work in every rendered frame.
 {

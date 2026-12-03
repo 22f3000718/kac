@@ -7,6 +7,7 @@ import { createHearMode } from './hearMode';
 import { createIsoMode } from './isoMode';
 import { QualityGovernor, TIERS } from './quality';
 import { Labels } from './labels';
+import { timed } from './timing';
 import { Sound } from './sound';
 import { Strip } from './strip';
 import { springStep } from './spring';
@@ -18,14 +19,17 @@ const state: AppState = {
   math: false,
   mode: '',
   drawErrors: [],
+  slow: [],
   draw: { drum: '', level: '', tilted: false, runs: [] },
   hear: { hiddenReady: false, investigation: null },
   iso: { done: false, view: 'pair', check: null },
   render: { pipeline: 'ldr', tier: 0, dpr: 1, bloomMips: 0, samples: 0, frameMs: 0, note: '', log: { at: [], work: [] } },
 };
 // debug.slowFrameMs: busy-waits that long in every rendered frame (the adaptive-quality check forces slow frames).
-const exposed = window as unknown as { __app: AppState & { sound?: Sound; debug: { slowFrameMs: number } } };
-exposed.__app = Object.assign(state, { debug: { slowFrameMs: 0 } });
+// debug.afterFrame: called right after each frame is composited (the checks read pixels there; the clip recorder copies
+// the canvas there).
+const exposed = window as unknown as { __app: AppState & { sound?: Sound; debug: { slowFrameMs: number; afterFrame: (() => void) | null } } };
+exposed.__app = Object.assign(state, { debug: { slowFrameMs: 0, afterFrame: null } });
 
 function main(): void {
   const motion = matchMedia('(prefers-reduced-motion: reduce)');
@@ -45,6 +49,15 @@ function main(): void {
   exposed.__app.sound = sound;
   const drums = new Drums(gl, sound);
   const strip = new Strip(gl, document.getElementById('strip')!);
+  // Phones: the side panel is a bottom sheet; collapsed, it shows one line (ctx.sheet); a tap opens it over the stage.
+  const sideEl = document.getElementById('side')!;
+  const peek = document.getElementById('sheet-peek') as HTMLButtonElement;
+  const peekText = peek.querySelector('span')!;
+  const setSheet = (open: boolean) => {
+    sideEl.classList.toggle('open', open);
+    peek.setAttribute('aria-expanded', String(open));
+  };
+  peek.onclick = () => setSheet(!sideEl.classList.contains('open'));
   const labels = new Labels(document.getElementById('labels')!);
   // The math layer: every technical detail, one switch away. Remembered across visits.
   const mathToggle = document.getElementById('math-toggle') as HTMLInputElement;
@@ -67,6 +80,7 @@ function main(): void {
   setMath(stored === '1');
   mathToggle.addEventListener('change', () => setMath(mathToggle.checked));
   drums.reducedMotion = () => motion.matches;
+  drums.state = state;
   const statusEl = document.getElementById('status')!;
   const hintEl = document.getElementById('hint')!;
   const repo = import.meta.env.VITE_REPO_URL as string | undefined;
@@ -116,12 +130,15 @@ function main(): void {
     labels,
     stageRect: () => ({ x: 0, y: 0, w: cssW, h: Math.max(1, Math.min(cssH, strip.el.offsetTop - 8)) }),
     math: () => state.math,
+    sheet: (text) => {
+      peekText.textContent = text;
+    },
   };
 
   // Modes are built on first visit, so the first screen starts only the drawing workers.
   const factories: Record<string, (c: Ctx) => Mode> = { draw: createDrawMode, hear: createHearMode, iso: createIsoMode };
   const modes: Record<string, Mode> = {};
-  const get = (name: string) => (modes[name] ??= factories[name](ctx));
+  const get = (name: string) => (modes[name] ??= timed(state, `build mode ${name}`, () => factories[name](ctx)));
   let mode = get('draw');
   const resize = () => {
     inkDpr = window.devicePixelRatio || 1;
@@ -163,6 +180,7 @@ function main(): void {
   const setMode = (name: string) => {
     if (!factories[name]) name = 'draw';
     mode.exit();
+    setSheet(false);
     mode = get(name);
     state.mode = name;
     for (const b of document.querySelectorAll<HTMLButtonElement>('nav.modes button')) b.setAttribute('aria-selected', String(b.dataset.mode === name));
@@ -198,6 +216,14 @@ function main(): void {
   let lastPrune = 0;
   let firstFrameAt: number | null = null;
   Object.defineProperty(exposed.__app, 'firstFrameAt', { get: () => firstFrameAt });
+  Object.defineProperty(exposed.__app, 'parallax', { value: () => ctx.parallax() });
+  // Shapes on the stage in page CSS px, for the layout check.
+  Object.defineProperty(exposed.__app, 'shapes', {
+    value: () => {
+      const r = canvas.getBoundingClientRect();
+      return (mode.shapes?.() ?? []).map((p) => p.map((v, i) => v + (i % 2 ? r.top : r.left)));
+    },
+  });
   const frame = (now: number) => {
     // About 60 frames a second on any display: faster ones gain nothing visible, and the investigator's workers need the CPU.
     const render = quality.frame(now);
@@ -224,6 +250,7 @@ function main(): void {
       mode.frame(now);
       labels.end();
       pipeline.end({ bloomMips: TIERS[quality.tier].bloomMips, time: motion.matches ? 0 : now / 1000, grain: true });
+      exposed.__app.debug.afterFrame?.();
       firstFrameAt ??= performance.now();
       const log = state.render.log;
       log.at.push(now);
@@ -244,6 +271,9 @@ function main(): void {
   setMode(location.hash.slice(1) || 'draw');
   requestAnimationFrame(frame);
   state.ready = true;
+  // Audio is built ahead of the first tap, once the intro has played, in idle time.
+  const idle = (cb: () => void) => ('requestIdleCallback' in window ? requestIdleCallback(cb, { timeout: 1500 }) : setTimeout(cb, 200));
+  setTimeout(() => idle(() => void sound.prepare()), 2200);
 }
 
 try {

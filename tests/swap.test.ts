@@ -3,6 +3,7 @@ import { makeDrumData, type DrumData } from '../src/audio/dsp/modal';
 import { DrumEngine } from '../src/audio/dsp/engine';
 import type { ToWorklet } from '../src/audio/messages';
 import { alignSigns } from '../src/draw/align';
+import { vertexGradients } from '../src/render/vertexGradients';
 import { meshShape } from '../src/draw/drum';
 import { strokeToShape } from '../src/draw/stroke';
 import { PointLocator } from '../src/geom/locator';
@@ -153,5 +154,17 @@ describe('progressive solve: coarse drum, then the fine one swapped in', () => {
     }
     console.log(`overlap of aligned fine modes with coarse modes: min ${Math.min(...overlaps).toFixed(4)}, max ${Math.max(...overlaps).toFixed(4)}`);
     for (const s of overlaps) expect(s).toBeGreaterThan(0.9);
+  });
+
+  it('sign alignment flips the precomputed shading gradients with their modes', () => {
+    const rows = d.fine.data.rows.slice();
+    const N = d.fine.data.nModes;
+    for (const n of [0, 3, 7]) for (let v = 0; v < d.fine.data.nVertices; v++) rows[v * N + n] *= -1;
+    const g = vertexGradients(d.fine.mesh, rows, N);
+    const fine = { ...d.fine.data, rows, grads: { gx: g.gx, gy: g.gy } };
+    alignSigns(fine, d.fine.mesh, d.coarse.data, new PointLocator(d.coarse.mesh));
+    const expected = vertexGradients(d.fine.mesh, fine.rows, N);
+    expect(Array.from(fine.grads.gx)).toEqual(Array.from(expected.gx));
+    expect(Array.from(fine.grads.gy)).toEqual(Array.from(expected.gy));
   });
 });

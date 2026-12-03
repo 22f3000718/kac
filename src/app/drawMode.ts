@@ -2,14 +2,14 @@ import { alignSigns } from '../draw/align';
 import type { Level } from '../draw/drum';
 import { Cancelled, DrumJobs } from '../draw/jobs';
 import type { DrumJobDone } from '../draw/protocol';
-import { makeDrumData } from '../audio/dsp/modal';
 import { PX_PER_UNIT, strokeToShape, type RejectReason } from '../draw/stroke';
 import type { Mat4 } from '../render/gl';
-import { CameraRig, project, tilted, topDown, viewProj, withParallax, type Rect } from './camera';
+import { CameraRig, project, projectAll, tilted, topDown, viewProj, withParallax, type Rect } from './camera';
 import { COLORS, rgba, type Ctx, type Mode } from './context';
-import { velocityOf, type Drum, type DrawLook } from './drums';
+import { drumDataOf, velocityOf, type Drum, type DrawLook } from './drums';
 import { DUR, easeOut, reveal as revealEl, shake, tween } from './motion';
 import { alignLoop, resampleCount } from './outline';
+import { timed } from './timing';
 
 // Rejection reasons in plain words.
 const PLAIN: Record<RejectReason, string> = {
@@ -103,9 +103,9 @@ export function createDrawMode(ctx: Ctx): Mode {
 
   const install = (r: DrumJobDone, id: string, polygon: Float64Array, intro: boolean) => {
     const mesh = { vertices: r.vertices, triangles: r.triangles };
-    const data = makeDrumData(r.values, r.modes, r.nVertices);
+    const data = timed(ctx.state, 'drum data', () => drumDataOf(r));
     // The fine drum takes over the coarse drum's id after its signs are aligned; ringing voices keep their own data.
-    if (current && r.level === 'fine' && current.level === 'coarse' && current.drum.id === id) alignSigns(data, mesh, current.drum.data, current.drum.locator);
+    if (current && r.level === 'fine' && current.level === 'coarse' && current.drum.id === id) timed(ctx.state, 'align signs', () => alignSigns(data, mesh, current!.drum.data, current!.drum.locator));
     const drum = ctx.drums.install(id, r, polygon, data);
     const first = !current || current.drum.id !== id;
     if (current && current.drum.id !== id) ctx.drums.drop(current.drum.id);
@@ -337,11 +337,12 @@ export function createDrawMode(ctx: Ctx): Mode {
         ctx.status(`f₁ = ${current.drum.f1.toFixed(1)} Hz · λ₁ = ${current.drum.data.lambdas[0].toFixed(3)} · ${current.drum.data.nVertices} vertices (${current.level} mesh) · render tier ${q.tier}: ${q.pipeline.toUpperCase()}, DPR ${q.dpr}, bloom ${q.bloomMips}`);
         return;
       }
-      startStroke(ev, x, y);
+      // Off the drum: a stroke begins once the press moves (a stray tap changes nothing).
+      press = { x, y };
     },
     move(ev, x, y) {
       if (press && !drawing) {
-        // A press that started on a drum and moved: draw from where it started.
+        // A press that moved: draw from where it started (on a drum, the press has already struck it).
         if (Math.hypot(x - press.x, y - press.y) < DRAG_PX) return;
         const p = press;
         press = null;
@@ -353,12 +354,18 @@ export function createDrawMode(ctx: Ctx): Mode {
       predicted = [];
       for (const e of ev.getPredictedEvents?.() ?? []) predicted.push(e.clientX - r.left, e.clientY - r.top);
     },
+    shapes() {
+      const out: number[][] = [];
+      if (current) out.push(projectAll(vp, rect, current.drum.outline));
+      else if (introPoly) out.push(projectAll(vp, rect, introPoly));
+      return out;
+    },
     up(ev) {
       press = null;
       if (!drawing) return;
       drawing = false;
       predicted = [];
-      const shape = strokeToShape(stroke);
+      const shape = timed(ctx.state, 'stroke to shape', () => strokeToShape(stroke));
       if (!shape.ok) {
         st.runs.push({ outcome: shape.reason, coarseMs: null, fineMs: null });
         reject(shape.reason, stroke);

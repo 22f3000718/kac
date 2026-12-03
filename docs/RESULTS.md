@@ -281,3 +281,36 @@ First load (npm run first-load: dist/ served with gzip and the deployment header
 
 Share image (npm run og): drums A and B at the same eigenvalue, mode 8, λ = 46.301898 on both structured meshes
 (leg 40), rendered from the P1 eigenfunctions.
+
+## M7 UI and visual pass (2026-12-03)
+
+Four phases (render pipeline and material; motion; structure and layout; phone and verification), each committed.
+Browser numbers are from headless Chrome 158 on this laptop (Intel Iris Xe, D3D11) against the production build;
+other apps kept the machine 33 to 85% busy during these runs, which slowed the solver-bound checks (below).
+
+| Check | Result |
+|---|---|
+| npm run perf:app, 1440x900, full pipeline (RGBA16F, 4x MSAA, 5-level bloom, ACES) | DPR 1: 60.0 fps rendered, main-thread work per frame median 0.3 ms, tap to sound median 16.9 to 17.6 ms (M3: 16.8 ms). DPR 2 (2880x1800): 59.7 to 60.0 fps at tier 0 in three runs; in two runs under heavy load it rendered 47.8 fps at tier 0, or held 60 fps after stepping down to tier 1 |
+| perf:app, long tasks during drawing, tapping and mode switches (first visits included), PerformanceObserver | 0 over 50 ms in the final runs. Two causes were found and removed: building the AudioContext on the first tap (about 300 ms; now built suspended in idle time after the intro) and drum installs from worker messages (53 to 66 ms under load; the float32 rows and shading gradients are now made in the drawing worker and the inscribed circle is computed only when a programmatic strike needs it) |
+| perf:app, forced 45 ms frames | tier 1 after 1.4 to 1.7 s, tier 2 (DPR 1, no bloom) after 3.1 to 3.4 s |
+| quality.test.ts (frame pacer, simulated displays) | 60.0 rendered fps at 60, 75, 90, 120 and 145 Hz; the old 15 ms cap gave 48 fps at 145 Hz |
+| npm run check:layout | 33 states at 1440x900 and 390x844 (every mode and step, math layer on and off, the phone bottom sheet open): no text over text or over a drawn shape, nothing clipped, lowest contrast 4.94:1 (WCAG AA 4.5:1); the three negative controls caught at both sizes |
+| smoke:app, LDR fallback (EXT_color_buffer_float hidden) | 8-bit 4x MSAA target, no bloom; a ringing drum reaches luminance 182 to 223 against 6 for the empty stage; no draw errors |
+| smoke:app, reduced motion | two intro frames 0.9 s apart are identical, parallax 0; a strike still moves the membrane; control (normal motion): the frames differ |
+| npm run check:visual | unchanged: GPU against CPU 9.1e-7, nodal pixels within 0.75 px (the dev pages draw with the same nodal-line code) |
+| npm run check:network | all pages pass, the fonts now among the requests; both controls caught |
+| npm test / npm run test:slow | 115 tests / 6 slow tests pass |
+
+Size (npm run size: everything reachable from index.html, gzip level 9): 144.1 kB gzipped (322.8 kB raw), including
+the two subsetted fonts (Geist Sans 23.4 kB, Geist Mono 19.6 kB, the second loaded only with the math layer). The same
+measure at the start of the pass (commit 09ad166, rebuilt): 82.3 kB. Growth 61.8 kB, within the 120 kB budget. The
+first screen transfers 14 files, 103.4 to 104.5 kB gzipped; first frame 0.70 to 0.91 s unthrottled, 0.85 to 0.95 s
+on Slow 4G.
+
+Solver-bound checks during the pass, all under load (iteration counts and residuals identical to earlier runs; only
+the wall time grew): smoke:mystery median 12.8 to 15.3 s against its 10 s gate (7.75 s on an idle machine at M7),
+bench:browser 399 to 456 ms (gate 500 ms; 276 ms idle), full investigation in the app 11.7 to 20.8 s against the 12 s
+target.
+
+Screenshots: screens-v2/ (the 22 of the earlier set, same names). Clips (npm run clips, WebM VP8 recorded in the page,
+with stills): screens-v2/clips/intro.webm, draw-and-ring.webm, strike-both.webm.

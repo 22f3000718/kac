@@ -12,11 +12,16 @@ its spectrum alone. And meet two different drums that sound exactly alike.
 Three modes:
 
 - **Draw.** A drawn outline is meshed and solved in about a fifth of a second, then refined. Tap anywhere on the
-  membrane: each spot excites the modes differently, and the nodal lines glow.
-- **Hear the shape.** A hidden drum you can only hear. An investigator estimates its area and perimeter from the
-  spectrum, runs three shape searches in parallel, and gives a verdict in fixed words. In candidate mode it checks given
-  outlines against the spectrum instead.
-- **The isospectral drums.** Gordon, Webb and Wolpert's pair: two shapes, one spectrum.
+  membrane: each spot excites the modes differently, and the nodal lines glow. A strip under the drum shows its
+  spectrum, one line per mode, lit by what is sounding.
+- **Hear the shape.** A hidden drum you can only hear. Listen, investigate, reveal: the investigator estimates its area
+  and perimeter from the spectrum, runs three shape searches in parallel, and gives a verdict in fixed words.
+- **The isospectral drums.** Gordon, Webb and Wolpert's pair: two shapes, one spectrum. Strike both and the two combs
+  light up in the same places. Two candidate checks test given outlines against a hidden drum's spectrum: the pair (both
+  fit) and a decoy rectangle with the same area and perimeter (it does not).
+
+The page has two layers: plain sentences and pictures, and a "Show the math" switch that adds every number behind them
+(estimates with uncertainties, residuals, thresholds, eigenvalue tables, render statistics).
 
 Everything is synthesized and drawn procedurally, and nothing runs on a server. Every number below comes from
 [docs/RESULTS.md](docs/RESULTS.md), which names the test or script that produces it.
@@ -162,12 +167,16 @@ Browser checks drive the production build in headless Chrome (installed Chrome; 
 
 | Command | Checks |
 |---|---|
-| `npm run smoke:app` | the app: all three modes, the investigation time, touch at 375 px, reduced motion, the no-WebGL fallback |
+| `npm run smoke:app` | the app: all three modes, the investigation time, touch at 375 px, the math layer, the LDR fallback and reduced motion (checked on pixels), the no-WebGL fallback |
+| `npm run perf:app` | 60 fps with the full render pipeline at 1440x900, frame work, tap-to-sound latency, no long task over 50 ms while drawing, tapping or switching modes, adaptive quality under forced slow frames |
+| `npm run check:layout` | 33 states at 1440x900 and 390x844: no text over text or over a drawn shape, nothing clipped, WCAG AA contrast; negative controls must be caught |
 | `npm run check:network` | no network calls on any page: fetch, XHR, WebSocket, EventSource and sendBeacon stubbed, workers watched |
 | `npm run check:visual` | GPU displacement against the CPU (1.4e-6) and nodal lines within 0.75 px of the P1 zero set |
 | `npm run smoke:visual`, `smoke:audio`, `smoke:draw`, `smoke:mystery`, `smoke:investigator` | frame rate, tap-to-sound latency, drawing, solving |
 | `npm run bench:browser` | the solver benchmark |
 | `npm run first-load` | first-screen transfer and time to the first frame |
+| `npm run size` | the whole app as served, raw and gzipped |
+| `npm run screens -- <dir>`, `npm run clips -- <dir>` | the screenshot set and three short clips (WebM, recorded in the page) |
 
 On Windows, run tests through `npm test`: a launcher works around a Vitest drive-letter bug.
 

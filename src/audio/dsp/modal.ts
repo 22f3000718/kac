@@ -22,6 +22,7 @@ export interface DrumData {
   rows: Float32Array;
   nModes: number;
   nVertices: number;
+  grads?: { gx: Float32Array; gy: Float32Array }; // shading gradients in the rows layout (render/vertexGradients)
 }
 
 // From mode-major solver output (mode k at [k * nVertices, ...)) to vertex-major rows.

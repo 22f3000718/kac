@@ -24,6 +24,8 @@ export function alignSigns(fine: DrumData, fineMesh: Mesh, coarse: DrumData, coa
     if (dot[n] >= 0) continue;
     flipped++;
     for (let i = 0; i < fine.nVertices; i++) fine.rows[i * fine.nModes + n] = -fine.rows[i * fine.nModes + n];
+    // Negation commutes exactly with the gradient recovery, so flipped gradients equal recomputed ones.
+    if (fine.grads) for (const g of [fine.grads.gx, fine.grads.gy]) for (let i = 0; i < fine.nVertices; i++) g[i * fine.nModes + n] = -g[i * fine.nModes + n];
   }
   return flipped;
 }

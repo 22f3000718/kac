@@ -191,6 +191,56 @@ Decisions taken in M7:
   - SITE_URL makes the og:image URL absolute at build time.
 - **Checks against the production build.** scripts/cdp.mjs builds once per run and serves dist/; KAC_DEV=1 uses the dev server instead.
 
+### M7 UI and visual pass (four phases, before deploy)
+Goal: visually striking, fluid to use, restraint over decoration. Two layers: a plain layer anyone understands in five
+seconds, and "Show the math" (one switch) holding every technical detail; nothing technical was removed, only moved.
+
+Decisions:
+- **Renderer.** The raw WebGL2 renderer stays (no three.js): the membrane shader is validated against the CPU and tied
+  to the audio clock.
+  - The scene renders into an RGBA16F target with 4x MSAA, then a 5-level bloom (Jimenez: 13-tap downsample with a
+    Karis average and a soft-knee threshold, 3x3 tent upsample), then ACES (fitted), grain, vignette and dither.
+  - Without EXT_color_buffer_float, an 8-bit MSAA target with the tone map in the drum shader, no bloom.
+  - The pipeline compiles in the background (KHR_parallel_shader_compile) once the first frame is on screen.
+  - The dev pages and the GPU check keep drawing straight to the canvas with the same nodal-line code, so
+    check:visual still tests what the app draws.
+- **Membrane material.** Dark lacquer: saturated warm crests and cool troughs, Lambert plus specular from a soft
+  environment, a Fresnel rim, faint iso-height lines. Smooth normals come from recovered vertex gradients of the modes
+  (area-weighted P1 gradients, exact for linear fields, first order otherwise), used for shading only; displacement
+  and nodal lines stay exactly P1. The old shader halo around nodal lines was cut at triangle edges (blocky); nodal
+  lines are now emissive and bloom instead.
+- **Frame pacing and quality.** A 60 Hz pacer (each frame due 1/60 s after the last was due, give or take half a
+  display period) averages 60 fps at 60 to 145 Hz; the old "15 ms since the last frame" cap gave 48 fps at 145 Hz.
+  Quality tiers (DPR 2, 1.5, 1; bloom 5, 3, off) step down after 1.5 s of frames 35% slower than the schedule, back up
+  after 8 s of headroom, never into a tier that failed in the last minute.
+- **Camera.** Critically damped springs; pointer parallax up to 3 degrees, scaled by the tilt so a top-down camera
+  keeps its exact screen mapping; it snaps exactly to its target when settled.
+- **Motion.** Tokens in src/app/motion.ts (120/240/480 ms; snappy and gentle springs). DOM animation through
+  motion/mini (transform and opacity only); WebGL choreography on the render clock. Mode switches use View
+  Transitions. Reduced motion: no idle motion, parallax, afterimages or shake; a strike still moves the membrane.
+- **Signature moments.** The intro drum's rim draws itself from the first frame (ink until its mesh is ready, then
+  the drum's own rim at the same point); the membrane fades up and breathes in mode 1. A stroke snaps to its smoothed
+  outline and the membrane floods in from its start point. Rejections shake and dissolve with plain words. A strike
+  shows a 320 ms warm-white ring, deliberately not cyan so it is never read as a nodal line.
+- **Presses.** Any press becomes a stroke only after moving 10 px: on a drum the press strikes it at once (and can still
+  turn into a drawing), off a drum a stray tap does nothing (it used to flatten the view and show a rejection).
+- **Audio start.** The AudioContext (suspended) and its worklet are built in idle time after the intro: constructing
+  an AudioContext blocked the main thread for about 300 ms, which landed on the first tap. The first gesture resumes it.
+- **Spectrum strip.** Log frequency from 40 Hz to 2 kHz with the As labelled; one emissive line per mode at
+  f_n = c √λ_n; brightness from VisualVoices.drumEnvelopes (the synth's envelope formulas). Mirror variant for two
+  spectra.
+- **Structure.** Top bar (brand, modes, the math switch), bottom action bar, one button style; Geist Sans and Geist
+  Mono subsetted and served from the site (Mono loads only with the math layer). Hear the shape is a three-step flow
+  with a sound tile, match meters (log scale, threshold tick) and a mirror strip. The candidate checks moved to the
+  isospectral drums (segmented control), which also gained "Strike both". Shapes are fitted to their cells with
+  padding and a reserved label band (fitView).
+- **Phones.** One column: the stage with the strip, a bottom sheet whose collapsed line shows the step or verdict,
+  the actions at the bottom.
+- **Checks added.** npm run perf:app (fps with the full pipeline, frame work, tap-to-sound, long tasks during
+  drawing, tapping and mode switches, forced slow frames); npm run check:layout (no text overlaps text or a shape,
+  nothing clipped, WCAG AA contrast; 33 states at 1440x900 and 390x844, with negative controls); LDR and
+  reduced-motion pixel checks in smoke:app; npm run size; npm run clips.
+
 ## Cut order if time runs short
 Mic input, then extra presets. Never cut the isospectral demo.
 

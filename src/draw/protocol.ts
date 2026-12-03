@@ -18,6 +18,9 @@ export interface DrumJobDone {
   values: Float64Array;
   modes: Float64Array;
   nVertices: number;
+  rows?: Float32Array; // modes as float32 vertex-major rows (makeDrumData's layout), made in the worker
+  gradX?: Float32Array; // shading gradients of the rows (render/vertexGradients), made in the worker
+  gradY?: Float32Array;
   minAngle: number;
   meshMs: number;
   solveMs: number;

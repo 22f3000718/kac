@@ -1,4 +1,10 @@
 import { makeDrumData, modeFrequency, type DrumData } from '../audio/dsp/modal';
+
+// DrumData from a solve: the worker's float32 rows and gradients when it sent them, else made here.
+export function drumDataOf(r: Pick<DrumJobDone, 'values' | 'modes' | 'nVertices' | 'rows' | 'gradX' | 'gradY'>): DrumData {
+  if (!r.rows) return makeDrumData(r.values, r.modes, r.nVertices);
+  return { lambdas: Float64Array.from(r.values), rows: r.rows, nModes: r.values.length, nVertices: r.nVertices, grads: r.gradX && r.gradY ? { gx: r.gradX, gy: r.gradY } : undefined };
+}
 import type { DrumJobDone } from '../draw/protocol';
 import { inradius, signedArea } from '../geom/polygon';
 import { PointLocator } from '../geom/locator';
@@ -10,11 +16,14 @@ import type { Mesh } from '../spectral/mesh';
 import { pick, type Rect } from './camera';
 import { easeOut } from './motion';
 import type { Sound } from './sound';
+import type { AppState } from './context';
+import { timed } from './timing';
 
 const NC = 4 * MAX_MODE_TEXELS;
 
 export interface Drum {
   id: string;
+  outline: Float64Array; // world units
   mesh: Mesh;
   data: DrumData;
   renderer: DrumRenderer;
@@ -47,18 +56,28 @@ export class Drums {
   readonly map = new Map<string, Drum>();
   hdr = false; // set by the shell: the scene goes through the HDR pipeline (linear output, emissive lines)
   reducedMotion = () => false;
+  state: AppState | null = null;
   constructor(
     private readonly gl: WebGL2RenderingContext,
     private readonly sound: Sound,
   ) {}
 
-  install(id: string, r: Pick<DrumJobDone, 'vertices' | 'triangles' | 'values' | 'modes' | 'nVertices'>, outline: ArrayLike<number>, data?: DrumData): Drum {
+  install(id: string, r: Pick<DrumJobDone, 'vertices' | 'triangles' | 'values' | 'modes' | 'nVertices' | 'rows' | 'gradX' | 'gradY'>, outline: ArrayLike<number>, data?: DrumData): Drum {
     const mesh = { vertices: r.vertices, triangles: r.triangles };
-    const d0 = data ?? makeDrumData(r.values, r.modes, r.nVertices);
+    const t = <T>(what: string, f: () => T) => (this.state ? timed(this.state, `${what} (${id})`, f) : f());
+    const d0 = data ?? t('drum data', () => drumDataOf(r));
     this.map.get(id)?.renderer.dispose();
-    this.sound.load(id, d0);
-    const ins = inradius(outline);
-    const d: Drum = { id, mesh, data: d0, renderer: new DrumRenderer(this.gl, mesh, d0), locator: new PointLocator(mesh), f1: modeFrequency(r.values[0]), disp: new Float32Array(NC), field: new Float32Array(NC), center: [ins.x, ins.y], size: ins.r, phiRms: 1 / Math.sqrt(Math.abs(signedArea(outline))), peak: 0, rings: this.map.get(id)?.rings ?? [] };
+    t('sound load', () => this.sound.load(id, d0));
+    const renderer = t('renderer', () => new DrumRenderer(this.gl, mesh, d0));
+    const locator = t('locator', () => new PointLocator(mesh));
+    const d = { id, outline: Float64Array.from(outline), mesh, data: d0, renderer, locator, f1: modeFrequency(r.values[0]), disp: new Float32Array(NC), field: new Float32Array(NC), phiRms: 1 / Math.sqrt(Math.abs(signedArea(outline))), peak: 0, rings: this.map.get(id)?.rings ?? [] } as Drum;
+    // The inscribed circle is only needed for programmatic strikes: computed on first use, off the install path.
+    let ins: { r: number; x: number; y: number } | null = null;
+    const o = Float64Array.from(outline);
+    Object.defineProperties(d, {
+      center: { get: () => ((ins ??= inradius(o)), [ins.x, ins.y]) },
+      size: { get: () => (ins ??= inradius(o)).r },
+    });
     this.map.set(id, d);
     return d;
   }

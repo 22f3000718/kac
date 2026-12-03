@@ -190,6 +190,84 @@ async function helpers(page) {
   }
 }
 
+// Pixels of the WebGL canvas, read right after a frame is composited: the mean and maximum luminance (0..255) of a
+// region, and a hash of it.
+const PIXELS = (x, y, w, h) => `new Promise((done) => {
+  window.__app.debug.afterFrame = () => {
+    window.__app.debug.afterFrame = null;
+    const c = document.getElementById('gl');
+    const gl = c.getContext('webgl2');
+    const k = c.width / c.clientWidth;
+    const px = new Uint8Array(4 * Math.round(${w} * k) * Math.round(${h} * k));
+    gl.bindFramebuffer(gl.FRAMEBUFFER, null);
+    gl.readPixels(Math.round(${x} * k), Math.round(c.height - (${y} + ${h}) * k), Math.round(${w} * k), Math.round(${h} * k), gl.RGBA, gl.UNSIGNED_BYTE, px);
+    let sum = 0, max = 0, hash = 2166136261;
+    for (let i = 0; i < px.length; i += 4) { const l = 0.2126 * px[i] + 0.7152 * px[i + 1] + 0.0722 * px[i + 2]; sum += l; max = Math.max(max, l); hash = Math.imul(hash ^ px[i] ^ (px[i + 1] << 8) ^ (px[i + 2] << 16), 16777619); }
+    done({ mean: sum / (px.length / 4), max, hash: hash >>> 0 });
+  };
+})`;
+
+// ---- LDR fallback: no float render targets (EXT_color_buffer_float hidden): the scene is drawn and tone-mapped
+// straight into an 8-bit target, without bloom; a drawn drum must still render and ring ----
+{
+  const page = await openPage('index.html', ['--autoplay-policy=no-user-gesture-required', '--window-size=1200,800', '--ignore-gpu-blocklist']);
+  try {
+    const h = await helpers(page);
+    await page.call('Page.enable');
+    await page.call('Page.addScriptToEvaluateOnNewDocument', { source: "{ const g = WebGL2RenderingContext.prototype.getExtension; WebGL2RenderingContext.prototype.getExtension = function (n) { return n === 'EXT_color_buffer_float' ? null : g.call(this, n); }; }" });
+    await page.call('Page.reload');
+    await sleep(500);
+    await page.waitFor('window.__app && window.__app.ready', 30_000);
+    await sleep(1500);
+    const st = await page.evaluate('({ ...window.__app.render, log: null })');
+    check(st.pipeline === 'ldr' && st.bloomMips === 0 && st.samples > 0, `LDR fallback: pipeline ${st.pipeline}, ${st.samples}x MSAA, bloom ${st.bloomMips} ("${st.note}")`);
+    const r = await h.rect();
+    const cx = r.x + r.w / 2 - 200, cy = r.y + r.h / 2 - 40;
+    await h.stroke(h.circle(cx, cy, 150, 110));
+    await page.waitFor('window.__app.draw.level === "fine"', 30_000);
+    const empty = await page.evaluate(PIXELS(r.w - 200, 40, 120, 120));
+    await h.tap(cx, cy);
+    await sleep(250);
+    const drum = await page.evaluate(PIXELS(cx - r.x - 140, cy - r.y - 100, 280, 200));
+    check(drum.max > empty.max + 60 && drum.mean > empty.mean + 3, `LDR fallback: the ringing drum is drawn (luminance mean ${drum.mean.toFixed(1)}, max ${drum.max.toFixed(0)}; empty stage mean ${empty.mean.toFixed(1)}, max ${empty.max.toFixed(0)})`);
+    check((await h.app('drawErrors.length')) === 0, 'LDR fallback: no draw errors');
+  } finally {
+    await page.close();
+  }
+}
+
+// ---- Reduced motion: with no input, nothing on the stage moves (no idle breathing, drift, parallax or grain
+// animation); normal motion is the control. Strikes still move the membrane (it is the content). ----
+for (const reduce of [true, false]) {
+  const page = await openPage('index.html', ['--autoplay-policy=no-user-gesture-required', '--window-size=1200,800', '--ignore-gpu-blocklist']);
+  try {
+    const h = await helpers(page);
+    if (reduce) await page.call('Emulation.setEmulatedMedia', { features: [{ name: 'prefers-reduced-motion', value: 'reduce' }] });
+    await page.call('Page.reload');
+    await sleep(500);
+    await page.waitFor('window.__app && window.__app.ready && window.__app.render.pipeline === "hdr"', 30_000);
+    await sleep(3500);
+    const r = await h.rect();
+    await page.call('Input.dispatchMouseEvent', { type: 'mouseMoved', x: r.x + r.w * 0.9, y: r.y + r.h * 0.2 });
+    await sleep(600);
+    const par = await page.evaluate('window.__app.parallax()');
+    const box = [r.w / 2 - 250, r.h / 2 - 180, 500, 300];
+    const a = await page.evaluate(PIXELS(...box));
+    await sleep(900);
+    const b = await page.evaluate(PIXELS(...box));
+    if (reduce) {
+      check(par.yaw === 0 && par.pitch === 0 && a.hash === b.hash, `reduced motion: intro still (frames 0.9 s apart identical: ${a.hash === b.hash}; parallax ${par.yaw}, ${par.pitch})`);
+      const before = await page.evaluate(PIXELS(...box));
+      await h.tap(r.x + r.w / 2, r.y + r.h / 2 - 40);
+      await sleep(200);
+      const after = await page.evaluate(PIXELS(...box));
+      check(before.hash !== after.hash, 'reduced motion: a strike still moves the membrane');
+    } else check(a.hash !== b.hash && Math.abs(par.yaw) > 0, `control, normal motion: the idle intro moves (frames differ: ${a.hash !== b.hash}; parallax yaw ${par.yaw.toFixed(3)})`);
+  } finally {
+    await page.close();
+  }
+}
+
 // ---- No WebGL: a clear message, not a blank page ----
 {
   const page = await openPage('index.html', ['--disable-3d-apis', '--disable-webgl']);

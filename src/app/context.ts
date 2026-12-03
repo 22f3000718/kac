@@ -22,6 +22,7 @@ export interface Ctx {
   labels: Labels;
   stageRect(): Rect; // the stage above the spectrum strip, CSS px within the canvas
   math(): boolean; // the "Show the math" layer is on
+  sheet(text: string): void; // the one-line summary of the side panel (the collapsed bottom sheet on phones)
 }
 
 export interface Mode {
@@ -32,6 +33,7 @@ export interface Mode {
   down(ev: PointerEvent, x: number, y: number): void;
   move(ev: PointerEvent, x: number, y: number): void;
   up(ev: PointerEvent, x: number, y: number): void;
+  shapes?(): number[][]; // outlines drawn on the stage, projected to CSS px (x, y pairs), for the layout check
 }
 
 // Exposed as window.__app for the browser checks.
@@ -45,6 +47,8 @@ export interface AppState {
   hear: { hiddenReady: boolean; investigation: null | { kind: 'mystery' | 'gww' | 'decoy'; done: boolean; verdict: string | null; fits: boolean[]; ms: number; error: string } };
   iso: { done: boolean; view: string; check: null | { kind: 'gww' | 'decoy'; done: boolean; verdict: string | null; fits: boolean[]; error: string } };
   // log: rendered-frame times and main-thread work per rendered frame (ms), the last 2000, for the browser checks.
+  // slow: main-thread steps over 8 ms, labelled (the long-task check attributes long tasks with them).
+  slow: { what: string; ms: number; at: number }[];
   render: { pipeline: 'ldr' | 'hdr'; tier: number; dpr: number; bloomMips: number; samples: number; frameMs: number; note: string; log: { at: number[]; work: number[] } };
 }
 

@@ -8,7 +8,7 @@ import gwwReplayData from '../mystery/gwwReplay.json';
 import type { Mat4 } from '../render/gl';
 import { gwwPolygon } from '../spectral/meshgen/gww';
 import { mulberry32 } from '../spectral/rng';
-import { fitView, project, viewProj, withParallax, type Cam, type Rect } from './camera';
+import { fitView, project, projectAll, viewProj, withParallax, type Cam, type Rect } from './camera';
 import { COLORS, rgba, splitRect, type Ctx, type Mode } from './context';
 import { velocityOf, type Drum } from './drums';
 import { poolSize, SpectrumPool } from './pools';
@@ -192,6 +192,7 @@ export function createIsoMode(ctx: Ctx): Mode {
       });
       if (g !== gen) return;
       Object.assign(st.check!, { done: true, verdict: report.verdict });
+      ctx.sheet(`${VERDICT_TEXT[report.verdict]} · tap for details`);
       btn.reveal.disabled = false;
       ctx.status(`${VERDICT_TEXT[report.verdict]}. Reveal shows which candidate is the hidden drum.`);
     } catch (e) {
@@ -221,6 +222,7 @@ export function createIsoMode(ctx: Ctx): Mode {
     btn.reveal.hidden = v === 'pair';
     btn.listen.hidden = v === 'pair';
     ctx.strip.setMirror(true, v === 'pair' ? ['drum A', 'drum B'] : ['hidden drum', 'candidate']);
+    ctx.sheet(v === 'pair' ? 'Two drums, one sound' : 'Checking the candidates…');
     if (v === 'pair') {
       gen++;
       check = null;
@@ -335,5 +337,10 @@ export function createIsoMode(ctx: Ctx): Mode {
     },
     move() {},
     up() {},
+    shapes() {
+      if (cams.length < 2) return [];
+      if (view === 'pair') return replay.runs.map((r, i) => projectAll(vps[i], rects[i], r.final));
+      return check ? check.cands.map((k, i) => projectAll(vps[i], rects[i], k.outline)) : [];
+    },
   };
 }

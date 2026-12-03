@@ -81,7 +81,7 @@ nav.modes button[aria-selected='true'] { background: var(--raised-2); color: var
 .strip-axis span { position: absolute; top: 1px; transform: translateX(-50%); font-size: 12px; line-height: 14px; color: var(--quiet); }
 .strip-side { position: absolute; left: 0; font-size: 12px; line-height: 14px; color: var(--quiet); }
 .strip-side.up { top: 0; }
-.strip-side.down { bottom: 0; }
+.strip-side.down { bottom: 4px; }
 
 /* Sound tile (Hear the shape): the hidden drum, by ear only. */
 .tile { position: absolute; left: 20px; top: 20px; width: 200px; height: 136px; border-radius: 16px; border: 1px solid var(--line); background: rgba(12, 17, 25, 0.35); color: var(--ink); text-align: left; padding: 12px 14px; cursor: pointer; touch-action: none; font: inherit; }
@@ -106,7 +106,7 @@ nav.modes button[aria-selected='true'] { background: var(--raised-2); color: var
 .seg { display: flex; gap: 2px; background: var(--raised); border: 1px solid var(--line); border-radius: 999px; padding: 3px; }
 .seg button { font: 500 14px var(--sans); color: var(--dim); background: none; border: 0; border-radius: 999px; padding: 7px 14px; cursor: pointer; white-space: nowrap; }
 .seg button[aria-selected='true'] { background: var(--raised-2); color: var(--ink); box-shadow: inset 0 0 0 1px var(--line); }
-.status { flex: 1; text-align: right; color: var(--quiet); font-size: 12px; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; min-width: 0; }
+.status { flex: 1; text-align: right; color: var(--quiet); font-size: 12px; line-height: 16px; min-width: 0; }
 #source { color: var(--quiet); font-size: 12px; white-space: nowrap; }
 body:not(.math) #source { margin-left: auto; }
 
@@ -159,18 +159,40 @@ body:not(.math) #source { margin-left: auto; }
 
 ::view-transition-old(root), ::view-transition-new(root) { animation-duration: 240ms; }
 
-/* Narrow screens: one column, the panel under the stage (refined into a bottom sheet in phase D). */
+.sheet-peek { display: none; }
+
+/* Narrow screens (phones from 375 px): one column. The stage on top with the strip in it, the side panel as a bottom
+   sheet that shows one line (the step or the verdict) until tapped, the actions at the bottom. */
 @media (max-width: 900px) {
   .top { flex-wrap: wrap; gap: 8px 12px; padding: 8px 12px; }
   .brand .tag { display: none; }
   nav.modes { order: 3; width: 100%; margin: 0; justify-content: space-between; }
-  nav.modes button { flex: 1; padding: 6px 8px; font-size: 13px; }
+  nav.modes button { flex: 1; padding: 6px 6px; font-size: 13px; }
   .toggle { margin-left: auto; }
-  #body { grid-template-columns: 1fr; grid-template-rows: 1fr auto; }
-  #side { width: auto; max-height: 38vh; border-left: 0; border-top: 1px solid var(--line); }
+  #body { display: flex; flex-direction: column; }
+  #stage { flex: 1 1 auto; }
+  #side { width: auto; flex: 0 0 auto; border-left: 0; border-top: 1px solid var(--line); background: #070a10; }
+  #side:not(.open) .side-box { display: none; }
+  #side { position: relative; }
+  #side.open .side-box:not([hidden]) { display: flex; position: absolute; left: 0; right: 0; bottom: 100%; height: min(70vh, 560px); z-index: 5; background: #070a10; border: 1px solid var(--line); border-bottom: 0; border-radius: 16px 16px 0 0; box-shadow: 0 -12px 32px rgba(0, 0, 0, 0.6); }
+  #side.open .side-box .side-box { position: static; height: auto; border: 0; box-shadow: none; }
+  .sheet-peek { display: flex; align-items: center; gap: 8px; width: 100%; min-height: 48px; padding: 8px 16px; background: none; border: 0; color: var(--ink); font: 500 14px/1.3 var(--sans); text-align: left; cursor: pointer; }
+  .sheet-peek span { flex: 1; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+  .sheet-peek svg { color: var(--dim); transition: transform 0.24s; }
+  #side.open .sheet-peek svg { transform: rotate(180deg); }
+  .steps { padding-top: 4px; }
   .hint { font-size: 22px; }
-  .actions { flex-wrap: wrap; padding: 8px 12px; gap: 8px; }
+  .hint small { font-size: 14px; }
+  .actions { flex-wrap: wrap; padding: 8px 12px; gap: 8px; min-height: 0; }
+  .act { gap: 6px; }
+  .seg { width: 100%; }
+  .seg button { flex: 1; padding: 7px 6px; font-size: 13px; }
+  .btn { padding: 9px 14px; min-height: 36px; }
+  .btn.quiet { padding: 9px 7px; }
   .strip { left: 12px; right: 12px; }
+  .tile { left: 12px; top: 12px; width: 156px; height: 92px; padding: 8px 12px; border-radius: 12px; }
+  .tile .strip-plot { left: 12px; right: 12px; bottom: 8px; height: 28px; }
+  #source { display: none; }
 }
 @media (prefers-reduced-motion: reduce) {
   .hint, .toggle .track, .toggle .track::after, .meter .fill { transition: none; }

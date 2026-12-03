@@ -63,6 +63,13 @@ export function project(vp: Mat4, r: Rect, X: number, Y: number, Z = 0): [number
   return [r.x + ((x / w + 1) / 2) * r.w, r.y + ((1 - y / w) / 2) * r.h];
 }
 
+// An outline (world x, y pairs at z = 0) in CSS px.
+export function projectAll(vp: Mat4, r: Rect, o: ArrayLike<number>): number[] {
+  const out: number[] = [];
+  for (let i = 0; i < o.length; i += 2) out.push(...project(vp, r, o[i], o[i + 1]));
+  return out;
+}
+
 // CSS px within the canvas -> world point on z = 0.
 export function pick(vp: Mat4, r: Rect, px: number, py: number): [number, number] | null {
   return pickPlane(vp, ((px - r.x) / r.w) * 2 - 1, 1 - ((py - r.y) / r.h) * 2);

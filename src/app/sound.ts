@@ -3,8 +3,10 @@ import type { DrumData } from '../audio/dsp/modal';
 import type { Location } from '../geom/locate';
 import { VisualVoices } from '../visual/voices';
 
-// Audio that starts on the first user gesture (browsers block audio before one). Drums loaded before that are kept
-// and handed to the synthesizer when it starts; until then the visuals stay still.
+// Audio that starts on the first user gesture (browsers block audio before one). prepare() builds the AudioContext
+// (suspended) and the worklet ahead of time, in idle time: constructing an AudioContext can block the main thread for
+// a few hundred ms while the device opens, which would otherwise land on the first tap. The gesture then only resumes
+// it. Drums loaded before that are kept and handed to the synthesizer when it is built.
 export class Sound {
   audio: DrumAudio | null = null;
   visual: VisualVoices | null = null;
@@ -13,7 +15,8 @@ export class Sound {
   private starting: Promise<void> | null = null;
   private readonly loaded = new Map<string, DrumData>();
 
-  start(): Promise<void> {
+  // Builds the audio graph without starting it (no gesture needed).
+  prepare(): Promise<void> {
     this.starting ??= (async () => {
       const a = await DrumAudio.create();
       const v = new VisualVoices(a.ctx.sampleRate);
@@ -26,8 +29,18 @@ export class Sound {
       this.audio = a;
       this.visual = v;
     })();
-    if (this.audio && this.audio.ctx.state !== 'running') void this.audio.ctx.resume();
     return this.starting;
+  }
+
+  // On a user gesture: resume now if the graph is ready, or as soon as it is.
+  start(): Promise<void> {
+    if (this.audio) {
+      if (this.audio.ctx.state !== 'running') void this.audio.ctx.resume();
+      return Promise.resolve();
+    }
+    return this.prepare().then(() => {
+      if (this.audio && this.audio.ctx.state !== 'running') void this.audio.ctx.resume();
+    });
   }
 
   load(id: string, data: DrumData): void {
