@@ -16,6 +16,33 @@ export function compileProgram(gl: WebGL2RenderingContext, vsSource: string, fsS
   return p;
 }
 
+// Starts compiling and linking without waiting. With KHR_parallel_shader_compile, done() turns true once the driver has
+// finished in the background; finish() then checks the result (and only then can block, briefly).
+export function compileProgramAsync(gl: WebGL2RenderingContext, vsSource: string, fsSource: string): { done(): boolean; finish(): WebGLProgram } {
+  const ext = gl.getExtension('KHR_parallel_shader_compile') as { COMPLETION_STATUS_KHR: number } | null;
+  const shader = (type: number, src: string) => {
+    const s = gl.createShader(type)!;
+    gl.shaderSource(s, src);
+    gl.compileShader(s);
+    return s;
+  };
+  const vs = shader(gl.VERTEX_SHADER, vsSource);
+  const fs = shader(gl.FRAGMENT_SHADER, fsSource);
+  const p = gl.createProgram()!;
+  gl.attachShader(p, vs);
+  gl.attachShader(p, fs);
+  gl.linkProgram(p);
+  return {
+    done: () => !ext || (gl.getProgramParameter(p, ext.COMPLETION_STATUS_KHR) as boolean),
+    finish: () => {
+      if (!gl.getProgramParameter(p, gl.LINK_STATUS)) {
+        throw new Error(`program link failed: ${gl.getProgramInfoLog(p)} ${gl.getShaderInfoLog(vs)} ${gl.getShaderInfoLog(fs)}`);
+      }
+      return p;
+    },
+  };
+}
+
 export function uniforms(gl: WebGL2RenderingContext, p: WebGLProgram): Record<string, WebGLUniformLocation> {
   const out: Record<string, WebGLUniformLocation> = {};
   const n = gl.getProgramParameter(p, gl.ACTIVE_UNIFORMS) as number;

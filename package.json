@@ -21,7 +21,8 @@
     "smoke:investigator": "node scripts/investigator-smoke.mjs",
     "smoke:app": "node scripts/app-smoke.mjs",
     "og": "node scripts/og-image.mjs",
-    "first-load": "node scripts/first-load.mjs"
+    "first-load": "node scripts/first-load.mjs",
+    "perf:app": "node scripts/app-perf.mjs"
   },
   "devDependencies": {
     "@types/node": "^26.6.11",

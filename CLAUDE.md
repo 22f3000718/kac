@@ -103,3 +103,6 @@ Full plan, milestones and acceptance tests: @docs/PLAN.md
   - New: npm run smoke:app, npm run first-load, npm run og (public/og.png from a real eigenmode). README.md, LICENSE (MIT), THIRD_PARTY_NOTICES.md, vercel.json.
   - COOP/COEP not needed (no SharedArrayBuffer). The app does not need float render targets; only /dev/glcheck does.
   - First screen 62.2 kB gzipped, first frame about 0.7 s; whole app 87.3 kB gzipped.
+- [ ] UI and visual pass before deploy (four phases, in progress, 2026-12-03).
+  - Phase A done: render pipeline (src/render/post.ts: RGBA16F 4x MSAA target, 5-level bloom, ACES, grain, vignette, dither; LDR MSAA fallback without EXT_color_buffer_float), lacquer material with smooth normals from recovered vertex gradients (src/render/vertexGradients.ts, shading only), spring camera with parallax that is zero top-down, 60 Hz frame pacer and adaptive tiers (src/app/quality.ts). npm run perf:app: 60.0 fps at DPR 1, 59.7 at DPR 2 (Iris Xe, headless), forced slow frames reach tier 2 in 3.4 s.
+  - The dev pages and the GPU check still draw straight to the canvas (uOutput 1), so check:visual tests the same nodal-line code.

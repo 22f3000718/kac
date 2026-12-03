@@ -29,6 +29,7 @@ export interface Drum {
 // Drums on screen, shared by the modes: install from a solve, draw into a rect with any camera, strike by pointer.
 export class Drums {
   readonly map = new Map<string, Drum>();
+  hdr = false; // set by the shell: the scene goes through the HDR pipeline (linear output, emissive lines)
   constructor(
     private readonly gl: WebGL2RenderingContext,
     private readonly sound: Sound,
@@ -70,8 +71,9 @@ export class Drums {
     const w = Math.round(r.w * dpr);
     const h = Math.round(r.h * dpr);
     gl.viewport(Math.round(r.x * dpr), Math.round((cssH - r.y - r.h) * dpr), w, h);
-    d.renderer.draw(vp, d.disp, d.field, { height: o.amplitude * 0.22 * d.renderer.radius * norm, lineHalfWidth: 0.9 * dpr, lineGain: Math.min(1, level / 0.03), tint: (o.tint ?? 0.9) * norm });
-    d.renderer.drawRim(vp, { viewport: [w, h], halfWidth: 1.1 * dpr, color: [0.52, 0.74, 0.95], depthBias: 2e-4 });
+    const hdr = this.hdr;
+    d.renderer.draw(vp, d.disp, d.field, { height: o.amplitude * 0.22 * d.renderer.radius * norm, lineHalfWidth: 0.9 * dpr, lineGain: Math.min(1, level / 0.03), tint: (o.tint ?? 0.9) * norm, output: hdr ? 0 : 1, emissive: hdr ? 3.2 : 1.6, contours: 1 });
+    d.renderer.drawRim(vp, { viewport: [w, h], halfWidth: 1.1 * dpr, color: hdr ? [0.16, 0.55, 1.1] : [0.52, 0.74, 0.95], depthBias: 2e-4 });
   }
 
   // Pointer at CSS (x, y) in rect r seen through vp: strikes the drum if the ray hits it.

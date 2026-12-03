@@ -1,10 +1,13 @@
 import './app.css';
+import { HdrPipeline, LdrPipeline, type Pipeline } from '../render/post';
 import type { AppState, Ctx, Mode } from './context';
 import { createDrawMode } from './drawMode';
 import { Drums } from './drums';
 import { createHearMode } from './hearMode';
 import { createIsoMode } from './isoMode';
+import { QualityGovernor, TIERS } from './quality';
 import { Sound } from './sound';
+import { springStep } from './spring';
 import { checkSupport } from './support';
 
 const state: AppState = {
@@ -15,9 +18,11 @@ const state: AppState = {
   draw: { drum: '', level: '', tilted: false, runs: [] },
   hear: { hiddenReady: false, investigation: null },
   iso: { done: false },
+  render: { pipeline: 'ldr', tier: 0, dpr: 1, bloomMips: 0, samples: 0, frameMs: 0, note: '', log: { at: [], work: [] } },
 };
-const exposed = window as unknown as { __app: AppState & { sound?: Sound } };
-exposed.__app = state;
+// debug.slowFrameMs: busy-waits that long in every rendered frame (the adaptive-quality check forces slow frames).
+const exposed = window as unknown as { __app: AppState & { sound?: Sound; debug: { slowFrameMs: number } } };
+exposed.__app = Object.assign(state, { debug: { slowFrameMs: 0 } });
 
 function main(): void {
   const canvas = document.getElementById('gl') as HTMLCanvasElement;
@@ -45,7 +50,21 @@ function main(): void {
 
   let cssW = 1;
   let cssH = 1;
-  let dpr = 1;
+  let dpr = 1; // WebGL canvas, capped by the quality tier
+  let inkDpr = 1; // the 2D overlay keeps the device's ratio
+  const quality = new QualityGovernor();
+  let pipeline: Pipeline = new LdrPipeline(gl);
+  let hdrJob: ReturnType<typeof HdrPipeline.prepare> | undefined;
+  state.render.samples = pipeline.samples;
+  // Pointer parallax: the pointer's offset from the stage centre (-1..1) on a gentle spring, at most 3 degrees.
+  const PARALLAX = (3 * Math.PI) / 180;
+  const par = { tx: 0, ty: 0, x: { x: 0, v: 0 }, y: { x: 0, v: 0 }, last: 0 };
+  window.addEventListener('pointermove', (ev) => {
+    if (ev.pointerType !== 'mouse') return;
+    const r = canvas.getBoundingClientRect();
+    par.tx = Math.max(-1, Math.min(1, (2 * (ev.clientX - r.left)) / r.width - 1));
+    par.ty = Math.max(-1, Math.min(1, (2 * (ev.clientY - r.top)) / r.height - 1));
+  });
   const ctx: Ctx = {
     gl,
     canvas,
@@ -54,6 +73,7 @@ function main(): void {
     drums,
     size: () => ({ w: cssW, h: cssH, dpr }),
     reducedMotion: () => motion.matches,
+    parallax: () => (motion.matches ? { yaw: 0, pitch: 0 } : { yaw: -PARALLAX * par.x.x, pitch: PARALLAX * par.y.x }),
     status: (text) => {
       statusEl.textContent = text;
     },
@@ -74,14 +94,39 @@ function main(): void {
   const get = (name: string) => (modes[name] ??= factories[name](ctx));
   let mode = get('draw');
   const resize = () => {
-    dpr = window.devicePixelRatio || 1;
+    inkDpr = window.devicePixelRatio || 1;
+    dpr = Math.min(inkDpr, TIERS[quality.tier].dpr);
     cssW = canvas.clientWidth;
     cssH = canvas.clientHeight;
-    for (const c of [canvas, inkCanvas]) {
-      c.width = Math.round(cssW * dpr);
-      c.height = Math.round(cssH * dpr);
-    }
+    canvas.width = Math.max(1, Math.round(cssW * dpr));
+    canvas.height = Math.max(1, Math.round(cssH * dpr));
+    inkCanvas.width = Math.max(1, Math.round(cssW * inkDpr));
+    inkCanvas.height = Math.max(1, Math.round(cssH * inkDpr));
+    pipeline.resize(canvas.width, canvas.height);
+    Object.assign(state.render, { tier: quality.tier, dpr, bloomMips: pipeline.hdr ? TIERS[quality.tier].bloomMips : 0 });
     mode.layout();
+  };
+  quality.onChange = () => resize();
+  // The HDR pipeline (float targets, bloom) compiles in the background once the first frame is on screen.
+  const upgrade = () => {
+    if (hdrJob === undefined) {
+      hdrJob = HdrPipeline.prepare(gl);
+      if (!hdrJob) state.render.note = 'no float render targets: LDR, no bloom';
+      return;
+    }
+    if (!hdrJob || !hdrJob.ready()) return;
+    const job = hdrJob;
+    hdrJob = null;
+    try {
+      const p = job.create();
+      p.resize(canvas.width, canvas.height);
+      pipeline.dispose();
+      pipeline = p;
+      drums.hdr = true;
+      Object.assign(state.render, { pipeline: 'hdr', samples: p.samples, bloomMips: TIERS[quality.tier].bloomMips });
+    } catch (err) {
+      state.render.note = `HDR pipeline unavailable: ${err instanceof Error ? err.message : String(err)}`;
+    }
   };
   new ResizeObserver(resize).observe(canvas);
 
@@ -114,30 +159,42 @@ function main(): void {
   canvas.addEventListener('pointercancel', (ev) => mode.up(ev, ...local(ev)));
 
   let lastPrune = 0;
-  let lastFrame = 0;
   let firstFrameAt: number | null = null;
   Object.defineProperty(exposed.__app, 'firstFrameAt', { get: () => firstFrameAt });
   const frame = (now: number) => {
-    // At most about 60 frames a second: faster displays gain nothing visible, and the investigator's workers need the CPU.
-    if (now - lastFrame < 15) {
+    // About 60 frames a second on any display: faster ones gain nothing visible, and the investigator's workers need the CPU.
+    const render = quality.frame(now);
+    state.render.frameMs = quality.ema;
+    if (!render) {
       requestAnimationFrame(frame);
       return;
     }
-    lastFrame = now;
+    const work0 = performance.now();
+    const dt = Math.min(0.1, (now - (par.last || now)) / 1000);
+    par.last = now;
+    springStep(par.x, par.tx, 6, 1, dt);
+    springStep(par.y, par.ty, 6, 1, dt);
     try {
-      gl.bindFramebuffer(gl.FRAMEBUFFER, null);
-      gl.viewport(0, 0, canvas.width, canvas.height);
-      gl.clearColor(0.016, 0.024, 0.04, 1);
-      gl.clear(gl.COLOR_BUFFER_BIT | gl.DEPTH_BUFFER_BIT);
-      gl.enable(gl.DEPTH_TEST);
-      ink.setTransform(dpr, 0, 0, dpr, 0, 0);
+      if (firstFrameAt !== null) upgrade();
+      pipeline.begin();
+      ink.setTransform(inkDpr, 0, 0, inkDpr, 0, 0);
       ink.clearRect(0, 0, cssW, cssH);
       if (now - lastPrune > 250) {
         lastPrune = now;
         sound.prune(sound.time(now));
       }
       mode.frame(now);
+      pipeline.end({ bloomMips: TIERS[quality.tier].bloomMips, time: motion.matches ? 0 : now / 1000, grain: true });
       firstFrameAt ??= performance.now();
+      const log = state.render.log;
+      log.at.push(now);
+      log.work.push(performance.now() - work0);
+      if (log.at.length > 2000) {
+        log.at.splice(0, 1000);
+        log.work.splice(0, 1000);
+      }
+      const slow = exposed.__app.debug.slowFrameMs;
+      if (slow > 0) for (const t = performance.now(); performance.now() - t < slow; );
     } catch (err) {
       state.drawErrors.push(String(err instanceof Error ? (err.stack ?? err.message) : err));
     }

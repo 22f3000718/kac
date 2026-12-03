@@ -1,7 +1,7 @@
 import { DrumJobs } from '../draw/jobs';
 import gwwReplayData from '../mystery/gwwReplay.json';
 import type { Mat4 } from '../render/gl';
-import { project, tilted, viewProj, type Rect } from './camera';
+import { project, tilted, viewProj, withParallax, type Cam, type Rect } from './camera';
 import { COLORS, rgba, splitRect, type Ctx, type Mode } from './context';
 import { velocityOf, type Drum } from './drums';
 
@@ -21,6 +21,7 @@ export function createIsoMode(ctx: Ctx): Mode {
   ctx.side.append(box);
   let rects: Rect[] = [];
   let vps: Mat4[] = [];
+  let cams: Cam[] = [];
   let drums: (Drum | null)[] = [null, null];
   let t0 = 0;
   let finishing = false;
@@ -108,16 +109,19 @@ export function createIsoMode(ctx: Ctx): Mode {
       rects = splitRect({ x: 0, y: 0, w, h }, 2, w < 640);
       // One scale for both: the drums have the same area, and the camera should not hide that.
       const R = Math.max(...replay.runs.map((r) => centre(r.final)[2]));
-      vps = rects.map((r, i) => {
+      cams = rects.map((r, i) => {
         const [cx, cy] = centre(replay.runs[i].final);
-        return viewProj(tilted(r, cx, cy, R), r);
+        return tilted(r, cx, cy, R);
       });
+      vps = cams.map((c, i) => viewProj(c, rects[i]));
     },
     frame(now) {
       const { h: cssH, dpr } = ctx.size();
       const t = ctx.sound.time(now);
       const c = ctx.ink;
       let all = true;
+      const p = ctx.parallax();
+      vps = cams.map((cam, i) => viewProj(withParallax(cam, p), rects[i]));
       for (let i = 0; i < 2; i++) {
         const s = at(i, now);
         all &&= s.done;

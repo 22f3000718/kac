@@ -5,7 +5,7 @@ import type { DrumJobDone } from '../draw/protocol';
 import { makeDrumData } from '../audio/dsp/modal';
 import { PX_PER_UNIT, REJECT_MESSAGES, strokeToShape, type RejectReason } from '../draw/stroke';
 import type { Mat4 } from '../render/gl';
-import { CameraRig, project, tilted, topDown, viewProj, type Rect } from './camera';
+import { CameraRig, project, tilted, topDown, viewProj, withParallax, type Rect } from './camera';
 import { COLORS, rgba, type Ctx, type Mode } from './context';
 import { velocityOf, type Drum } from './drums';
 
@@ -162,7 +162,7 @@ export function createDrawMode(ctx: Ctx): Mode {
     },
     frame(now) {
       const cam = rig.at(now);
-      vp = viewProj(cam, rect);
+      vp = viewProj(withParallax(cam, ctx.parallax()), rect);
       st.tilted = isTilted && !rig.moving(now);
       const { h, dpr } = ctx.size();
       if (current) ctx.drums.draw(current.drum, vp, rect, h, ctx.sound.time(now), { dpr, amplitude: ctx.reducedMotion() ? 0.5 : 1 });

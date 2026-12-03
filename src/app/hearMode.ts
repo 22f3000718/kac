@@ -10,7 +10,7 @@ import { answerViewRadius, hiddenDrumParams } from '../mystery/request';
 import type { Mat4 } from '../render/gl';
 import { gwwPolygon } from '../spectral/meshgen/gww';
 import { mulberry32 } from '../spectral/rng';
-import { project, tilted, viewProj, type Rect } from './camera';
+import { project, tilted, viewProj, withParallax, type Cam, type Rect } from './camera';
 import { COLORS, rgba, splitRect, type Ctx, type Mode } from './context';
 import { velocityOf, type Drum } from './drums';
 import { poolSize, SearchPool, SpectrumPool } from './pools';
@@ -54,7 +54,7 @@ export function createHearMode(ctx: Ctx): Mode {
   let morphs: (Float64Array | null)[] = [];
   let answer: { drum: Drum | null; outline: Float64Array; label: string } | null = null;
   let revealed: Float64Array | null = null;
-  let cands: { label: string; outline: Float64Array; drum: Drum | null; fits: boolean | null; hidden: boolean; shown: boolean; rect: Rect; vp: Mat4 }[] | null = null;
+  let cands: { label: string; outline: Float64Array; drum: Drum | null; fits: boolean | null; hidden: boolean; shown: boolean; rect: Rect; cam: Cam; vp: Mat4 }[] | null = null;
   let answerVp: Mat4 = new Float32Array(16);
   let run = 0;
   const ripples: { x: number; y: number; t: number }[] = [];
@@ -173,7 +173,7 @@ export function createHearMode(ctx: Ctx): Mode {
     const outlines = kase === 'gww' ? [A, gwwPolygon('B')] : [A, decoyRectangle(A)];
     const hiddenSource = kase === 'gww' ? 1 : 0;
     const { candidates, source } = lineup(outlines, mulberry32(Number(new URLSearchParams(location.search).get('order') ?? Date.now() % 100000)));
-    cands = candidates.map((c, i) => ({ label: c.label, outline: c.outline, drum: null, fits: null, hidden: source[i] === hiddenSource, shown: false, rect: ans, vp: answerVp }));
+    cands = candidates.map((c, i) => ({ label: c.label, outline: c.outline, drum: null, fits: null, hidden: source[i] === hiddenSource, shown: false, rect: ans, cam: tilted(ans, 0, 0, 1), vp: answerVp }));
     layoutCands();
     st.investigation = { kind: kase, done: false, verdict: null, fits: [], ms: 0, error: '' };
     panel.reset('Candidate check', `The hidden drum's spectrum against ${candidates.length} candidate outlines, in random order with neutral labels. A candidate fits when its first 20 eigenvalues match to 0.1% rms.`);
@@ -231,7 +231,8 @@ export function createHearMode(ctx: Ctx): Mode {
       const [cx, cy] = c.drum ? c.drum.renderer.center : [ins.x, ins.y];
       let R = 0;
       for (let k = 0; k < c.outline.length; k += 2) R = Math.max(R, Math.hypot(c.outline[k] - cx, c.outline[k + 1] - cy));
-      c.vp = viewProj(tilted(rs[i], cx, cy, R), rs[i]);
+      c.cam = tilted(rs[i], cx, cy, R);
+      c.vp = viewProj(c.cam, rs[i]);
     });
   };
 
@@ -308,8 +309,10 @@ export function createHearMode(ctx: Ctx): Mode {
           c.stroke();
         }
       label(hidden?.drum ? 'hidden drum: tap to listen' : 'tuning...', pad);
+      const par = ctx.parallax();
       if (cands) {
         for (const k of cands) {
+          k.vp = viewProj(withParallax(k.cam, par), k.rect);
           if (k.drum) ctx.drums.draw(k.drum, k.vp, k.rect, cssH, t, { dpr, amplitude: amp });
           else {
             c.strokeStyle = rgba(COLORS.membrane, 0.8);
@@ -325,7 +328,7 @@ export function createHearMode(ctx: Ctx): Mode {
       // Answer: the three searches morphing, then the drum that fits.
       const ce = answer?.drum ? answer.drum.renderer.center : ([0, 0] as [number, number]);
       const RR = answer?.drum ? answer.drum.renderer.radius : hidden?.t ? 0.8 * answerViewRadius(hidden.t) : 1;
-      answerVp = viewProj(tilted(ans, ce[0], ce[1], RR), ans);
+      answerVp = viewProj(withParallax(tilted(ans, ce[0], ce[1], RR), par), ans);
       if (answer?.drum) ctx.drums.draw(answer.drum, answerVp, ans, cssH, t, { dpr, amplitude: amp });
       morphs.forEach((o, i) => {
         if (!o) return;

@@ -23,12 +23,32 @@ vec2 modalSums(int v) {
 }
 `;
 
+// ACES filmic tone map (the Narkowicz/Hill fit as used by three.js) and sRGB encoding, shared by the drum shader's
+// LDR output and the post-processing composite.
+export const TONEMAP = /* glsl */ `
+vec3 acesFilmic(vec3 c) {
+  const mat3 IN = mat3(vec3(0.59719, 0.07600, 0.02840), vec3(0.35458, 0.90834, 0.13383), vec3(0.04823, 0.01566, 0.83777));
+  const mat3 OUT = mat3(vec3(1.60475, -0.10208, -0.00327), vec3(-0.53108, 1.10813, -0.07276), vec3(-0.07367, -0.00605, 1.07602));
+  vec3 v = IN * (c / 0.6);
+  vec3 a = v * (v + 0.0245786) - 0.000090537;
+  vec3 b = v * (0.983729 * v + 0.4329510) + 0.238081;
+  return clamp(OUT * (a / b), 0.0, 1.0);
+}
+vec3 srgbEncode(vec3 c) {
+  return mix(12.92 * c, 1.055 * pow(c, vec3(1.0 / 2.4)) - 0.055, step(vec3(0.0031308), c));
+}
+`;
+
 // Drawn without indices: corner k of triangle e is vertex 3e + k, and every corner carries the triangle's three
 // mesh vertex ids, so the fragment shader gets all three field values (flat) plus barycentrics.
+// uGradX, uGradY hold recovered vertex gradients of the modes (vertexGradients.ts), packed like uModes; they only
+// shade (smooth normals). Displacement and nodal lines use the exact P1 values.
 export const DRUM_VS = /* glsl */ `#version 300 es
 precision highp float;
 precision highp int;
 ${MODAL_SUMS}
+uniform highp sampler2D uGradX;
+uniform highp sampler2D uGradY;
 uniform mat4 uViewProj;
 uniform float uHeight;
 uniform float uZeroEps; // |field| below this is treated as exactly zero (numerical zeros of the eigenvectors)
@@ -38,8 +58,20 @@ layout(location = 2) in int aBnd; // bit k set: vertex k of this triangle lies o
 out vec3 vWorld;
 out vec3 vBary;
 out float vDisp;
+out vec2 vSlope; // gradient of the drawn height z = uHeight * displacement
 flat out vec3 vVals;
 flat out int vBnd;
+
+vec2 gradSums(int v) {
+  ivec2 base = ivec2((v % uVerticesPerRow) * uTexelsPerVertex, v / uVerticesPerRow);
+  vec2 s = vec2(0.0);
+  for (int g = 0; g < ${MAX_MODE_TEXELS}; g++) {
+    if (g >= uTexelsPerVertex) break;
+    s += vec2(dot(texelFetch(uGradX, base + ivec2(g, 0), 0), uDisp[g]), dot(texelFetch(uGradY, base + ivec2(g, 0), 0), uDisp[g]));
+  }
+  return s;
+}
+
 void main() {
   vBnd = aBnd;
   int corner = gl_VertexID % 3;
@@ -50,6 +82,7 @@ void main() {
   vVals = mix(vals, vec3(0.0), lessThan(abs(vals), vec3(uZeroEps)));
   vDisp = corner == 0 ? sa.x : corner == 1 ? sb.x : sc.x;
   vBary = corner == 0 ? vec3(1.0, 0.0, 0.0) : corner == 1 ? vec3(0.0, 1.0, 0.0) : vec3(0.0, 0.0, 1.0);
+  vSlope = uHeight * gradSums(corner == 0 ? aTri.x : corner == 1 ? aTri.y : aTri.z);
   vWorld = vec3(aPos, uHeight * vDisp);
   gl_Position = uViewProj * vec4(vWorld, 1.0);
 }
@@ -60,13 +93,27 @@ precision highp float;
 in vec3 vWorld;
 in vec3 vBary;
 in float vDisp;
+in vec2 vSlope;
 flat in vec3 vVals;
 flat in int vBnd;
 uniform float uLineHalfWidth; // px
 uniform float uLineGain;
 uniform float uTint; // displacement -> colour scale
 uniform int uDebug; // 1: write nodal-line coverage to red only
+uniform int uOutput; // 0: linear HDR for the post-processing pipeline; 1: tone-mapped sRGB
+uniform vec3 uEye; // camera position, world units
+uniform float uEmissive; // nodal-line radiance, linear (above 1 it blooms)
+uniform float uContours; // strength of the faint iso-height lines
 out vec4 outColor;
+${TONEMAP}
+
+// A soft studio environment: dark floor, cool graded sky, one broad key softbox and a faint warm kicker.
+vec3 environment(vec3 r) {
+  vec3 c = mix(vec3(0.004, 0.006, 0.010), vec3(0.035, 0.060, 0.110), smoothstep(-0.3, 1.0, r.z));
+  c += vec3(1.4, 1.55, 1.8) * pow(max(dot(r, normalize(vec3(-0.45, -0.55, 0.70))), 0.0), 24.0);
+  c += vec3(0.30, 0.14, 0.05) * pow(max(dot(r, normalize(vec3(0.75, 0.35, 0.30))), 0.0), 6.0);
+  return c;
+}
 
 // Screen-space distance (px) from this fragment to the zero set of the P1 field on this triangle. The zero set is
 // built exactly as on the CPU (p1ZeroSet): edge sign changes and zero vertices, a segment iff there are two points.
@@ -109,27 +156,41 @@ float zeroSetDistance(vec3 bx, vec3 by) {
 void main() {
   vec3 bx = dFdx(vBary);
   vec3 by = dFdy(vBary);
-  vec3 px = dFdx(vWorld);
-  vec3 py = dFdy(vWorld);
   float d = zeroSetDistance(bx, by);
   float core = 1.0 - smoothstep(uLineHalfWidth - 0.5, uLineHalfWidth + 0.5, d);
   if (uDebug == 1) {
     outColor = vec4(core, 0.0, 0.0, 1.0);
     return;
   }
-  vec3 n = normalize(cross(px, py));
-  if (n.z < 0.0) n = -n;
-  vec3 light = normalize(vec3(-0.4, -0.6, 0.7));
-  float diff = max(dot(n, light), 0.0);
-  float rim = pow(1.0 - n.z, 2.0);
+  // Dark glossy lacquer. Smooth normal from the recovered slope; V from the eye.
+  vec3 N = normalize(vec3(-vSlope, 1.0));
+  vec3 V = normalize(uEye - vWorld);
+  if (dot(N, V) < 0.0) N = -N;
+  float nv = max(dot(N, V), 1e-3);
   float t = clamp(vDisp * uTint, -1.0, 1.0);
-  vec3 base = vec3(0.055, 0.075, 0.115);
-  base = mix(base, vec3(0.32, 0.16, 0.06), max(t, 0.0));
-  base = mix(base, vec3(0.05, 0.20, 0.32), max(-t, 0.0));
-  vec3 col = base * (0.35 + 0.9 * diff) + 0.25 * rim * vec3(0.3, 0.5, 0.9);
-  float halo = exp(-d / 5.0);
-  vec3 lineCol = vec3(0.55, 0.95, 1.0);
-  col += uLineGain * (core * lineCol * 1.1 + 0.45 * halo * lineCol * vec3(0.4, 0.8, 1.0));
+  float tp = max(t, 0.0), tn = max(-t, 0.0);
+  vec3 warm = vec3(1.0, 0.30, 0.05);
+  vec3 cool = vec3(0.03, 0.50, 1.45);
+  vec3 tintCol = warm * tp + cool * tn;
+  vec3 albedo = vec3(0.012, 0.016, 0.026) + 0.5 * tintCol * (0.35 + 0.65 * max(tp, tn));
+  vec3 L = normalize(vec3(-0.45, -0.55, 0.70));
+  float ndl = max(dot(N, L), 0.0);
+  vec3 H = normalize(L + V);
+  float fres = 0.04 + 0.96 * pow(1.0 - nv, 5.0);
+  vec3 col = albedo * (0.22 + 0.95 * ndl);
+  col += 0.22 * tintCol * max(tp, tn); // the crests and troughs carry a little light of their own
+  col += fres * environment(reflect(-V, N));
+  col += (0.15 + fres) * 1.6 * pow(max(dot(N, H), 0.0), 160.0) * vec3(1.0, 0.98, 0.95);
+  col += vec3(0.10, 0.24, 0.55) * 0.35 * pow(1.0 - nv, 3.0); // Fresnel rim light
+  // Faint iso-height lines at |t| = 0.2, 0.4, ... (t = 0 is the nodal set, drawn exactly below).
+  float tc = t * 5.0;
+  float fw = max(fwidth(tc), 1e-4);
+  float iso = 1.0 - smoothstep(0.6, 1.4, abs(fract(tc + 0.5) - 0.5) / fw);
+  col += uContours * iso * step(0.5, abs(tc)) * (0.012 + 0.05 * tintCol);
+  // Nodal lines are emissive: in the HDR pipeline they exceed 1 and bloom; there is no shader halo, which would be cut
+  // at triangle edges (the distance is only defined inside triangles that carry part of the zero set).
+  col += uLineGain * core * vec3(0.10, 0.72, 1.0) * uEmissive;
+  if (uOutput == 1) col = srgbEncode(acesFilmic(col));
   outColor = vec4(col, 1.0);
 }
 `;

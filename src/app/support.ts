@@ -1,13 +1,14 @@
 import { prepareRenderer } from '../render/drumRenderer';
 
 // What the app needs from the browser: WebGL2 with RGBA32F textures (the eigenmodes are stored in one and read with
-// texelFetch, core WebGL2), its shaders compiling, and AudioWorklet for the synthesizer. It never renders to a float
-// target; only the developer GPU check (/dev/glcheck.html) does.
+// texelFetch, core WebGL2), its shaders compiling, and AudioWorklet for the synthesizer. Float render targets
+// (EXT_color_buffer_float) are optional: with them the scene goes through the HDR pipeline (bloom, tone mapping),
+// without them it is drawn tone-mapped straight into an 8-bit multisampled target (render/post.ts).
 
 export type Support = { ok: true; gl: WebGL2RenderingContext } | { ok: false; reason: string };
 
 export function checkSupport(canvas: HTMLCanvasElement): Support {
-  const gl = canvas.getContext('webgl2', { antialias: true, powerPreference: 'high-performance' });
+  const gl = canvas.getContext('webgl2', { antialias: false, depth: false, powerPreference: 'high-performance' });
   if (!gl) return { ok: false, reason: 'This browser or device does not provide WebGL2, which the drums are drawn with.' };
   const tex = gl.createTexture();
   gl.bindTexture(gl.TEXTURE_2D, tex);

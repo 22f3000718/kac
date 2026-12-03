@@ -1,7 +1,8 @@
 import type { DrumData } from '../audio/dsp/modal';
 import { boundaryEdges, boundaryVertexMask, type Mesh } from '../spectral/mesh';
-import { compileProgram, uniforms, type Mat4 } from './gl';
+import { compileProgram, invert, uniforms, type Mat4 } from './gl';
 import { packModes, type ModePack } from './modePack';
+import { vertexGradients } from './vertexGradients';
 import { DRUM_FS, DRUM_VS, MAX_MODE_TEXELS, PROBE_FS, PROBE_VS, RIM_FS, RIM_VS } from './shaders';
 
 interface Programs {
@@ -14,6 +15,15 @@ interface Programs {
 }
 
 export const ZERO_EPS = 1e-6;
+
+// Camera position from a perspective view-projection: the eye is the point P maps to w = 0 with x = y = 0, i.e.
+// (VP)^-1 (0, 0, 1, 0) up to scale.
+export function eyeOf(vp: Mat4): Float32Array {
+  const m = invert(vp);
+  // Orthographic: (m8, m9, m10) is then the viewing direction (into the scene); a distant point behind it will do.
+  if (Math.abs(m[11]) < 1e-12) return Float32Array.of(-1e6 * m[8], -1e6 * m[9], -1e6 * m[10]);
+  return Float32Array.of(m[8] / m[11], m[9] / m[11], m[10] / m[11]);
+}
 
 const programCache = new WeakMap<WebGL2RenderingContext, Programs>();
 
@@ -40,6 +50,9 @@ export interface DrawOptions {
   lineGain: number;
   tint: number;
   debug?: boolean;
+  output?: 0 | 1; // 0: linear HDR (post-processed); 1 (default): tone-mapped sRGB
+  emissive?: number; // nodal-line radiance (default 1.6)
+  contours?: number; // iso-height line strength (default 0)
 }
 
 export interface RimOptions {
@@ -58,6 +71,7 @@ export class DrumRenderer {
   readonly radius: number;
   private readonly vao: WebGLVertexArrayObject;
   private readonly texture: WebGLTexture;
+  private readonly gradTex: WebGLTexture[];
   private readonly corners: number;
   private readonly rimVao: WebGLVertexArrayObject;
   private readonly rimEdges: number;
@@ -137,13 +151,19 @@ export class DrumRenderer {
     this.modeMax = new Float64Array(data.nModes);
     for (let v = 0; v < data.nVertices; v++) for (let n = 0; n < data.nModes; n++) this.modeMax[n] = Math.max(this.modeMax[n], Math.abs(data.rows[v * data.nModes + n]));
 
-    this.texture = gl.createTexture()!;
-    gl.bindTexture(gl.TEXTURE_2D, this.texture);
-    gl.texParameteri(gl.TEXTURE_2D, gl.TEXTURE_MIN_FILTER, gl.NEAREST);
-    gl.texParameteri(gl.TEXTURE_2D, gl.TEXTURE_MAG_FILTER, gl.NEAREST);
-    gl.texParameteri(gl.TEXTURE_2D, gl.TEXTURE_WRAP_S, gl.CLAMP_TO_EDGE);
-    gl.texParameteri(gl.TEXTURE_2D, gl.TEXTURE_WRAP_T, gl.CLAMP_TO_EDGE);
-    gl.texImage2D(gl.TEXTURE_2D, 0, gl.RGBA32F, this.pack.width, this.pack.height, 0, gl.RGBA, gl.FLOAT, this.pack.data);
+    const upload = (data: Float32Array) => {
+      const tex = gl.createTexture()!;
+      gl.bindTexture(gl.TEXTURE_2D, tex);
+      gl.texParameteri(gl.TEXTURE_2D, gl.TEXTURE_MIN_FILTER, gl.NEAREST);
+      gl.texParameteri(gl.TEXTURE_2D, gl.TEXTURE_MAG_FILTER, gl.NEAREST);
+      gl.texParameteri(gl.TEXTURE_2D, gl.TEXTURE_WRAP_S, gl.CLAMP_TO_EDGE);
+      gl.texParameteri(gl.TEXTURE_2D, gl.TEXTURE_WRAP_T, gl.CLAMP_TO_EDGE);
+      gl.texImage2D(gl.TEXTURE_2D, 0, gl.RGBA32F, this.pack.width, this.pack.height, 0, gl.RGBA, gl.FLOAT, data);
+      return tex;
+    };
+    this.texture = upload(this.pack.data);
+    const g = vertexGradients(mesh, data.rows, data.nModes);
+    this.gradTex = [g.gx, g.gy].map((rows) => upload(packModes(rows, data.nVertices, data.nModes, this.pack.width).data));
   }
 
   private track(b: WebGLBuffer): WebGLBuffer {
@@ -158,6 +178,7 @@ export class DrumRenderer {
     gl.deleteVertexArray(this.vao);
     gl.deleteVertexArray(this.rimVao);
     gl.deleteTexture(this.texture);
+    for (const t of this.gradTex) gl.deleteTexture(t);
   }
 
   private bindModes(u: Record<string, WebGLUniformLocation>, disp: Float32Array, field: Float32Array): void {
@@ -177,7 +198,18 @@ export class DrumRenderer {
     const { drum, drumU: u } = programs(gl);
     gl.useProgram(drum);
     this.bindModes(u, disp, field);
+    gl.activeTexture(gl.TEXTURE1);
+    gl.bindTexture(gl.TEXTURE_2D, this.gradTex[0]);
+    gl.uniform1i(u.uGradX, 1);
+    gl.activeTexture(gl.TEXTURE2);
+    gl.bindTexture(gl.TEXTURE_2D, this.gradTex[1]);
+    gl.uniform1i(u.uGradY, 2);
+    gl.activeTexture(gl.TEXTURE0);
     gl.uniformMatrix4fv(u.uViewProj, false, viewProj);
+    gl.uniform3fv(u.uEye, eyeOf(viewProj));
+    gl.uniform1i(u.uOutput, o.output ?? 1);
+    gl.uniform1f(u.uEmissive, o.emissive ?? 1.6);
+    gl.uniform1f(u.uContours, o.contours ?? 0);
     gl.uniform1f(u.uHeight, o.height);
     gl.uniform1f(u.uLineHalfWidth, o.lineHalfWidth);
     gl.uniform1f(u.uLineGain, o.lineGain);

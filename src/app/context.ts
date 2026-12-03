@@ -1,4 +1,4 @@
-import type { Rect } from './camera';
+import type { Parallax, Rect } from './camera';
 import type { Drums } from './drums';
 import type { Sound } from './sound';
 
@@ -11,6 +11,7 @@ export interface Ctx {
   drums: Drums;
   size(): { w: number; h: number; dpr: number }; // CSS px
   reducedMotion(): boolean;
+  parallax(): Parallax; // pointer parallax for tilted cameras (zero under reduced motion)
   status(text: string): void;
   hint(text: string | null, small?: string): void;
   side: HTMLElement;
@@ -36,6 +37,8 @@ export interface AppState {
   draw: { drum: string; level: string; tilted: boolean; runs: { outcome: string; coarseMs: number | null; fineMs: number | null }[] };
   hear: { hiddenReady: boolean; investigation: null | { kind: 'mystery' | 'gww' | 'decoy'; done: boolean; verdict: string | null; fits: boolean[]; ms: number; error: string } };
   iso: { done: boolean };
+  // log: rendered-frame times and main-thread work per rendered frame (ms), the last 2000, for the browser checks.
+  render: { pipeline: 'ldr' | 'hdr'; tier: number; dpr: number; bloomMips: number; samples: number; frameMs: number; note: string; log: { at: number[]; work: number[] } };
 }
 
 export const COLORS = {
