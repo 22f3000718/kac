@@ -96,7 +96,15 @@ export function strokeToShape(samples: ArrayLike<number>): DrawnShape | Rejectio
   p = dedupe(p, 0.5, true);
   if (p.length < 6) return { ok: false, reason: 'tiny', detail: 'collapses to a line' };
 
-  let world: Float64Array = Float64Array.from(p, (c, i) => (i % 2 === 0 ? c / PX_PER_UNIT : -c / PX_PER_UNIT));
+  return finishOutline(Float64Array.from(p, (c, i) => (i % 2 === 0 ? c / PX_PER_UNIT : -c / PX_PER_UNIT)));
+}
+
+// The rest of the pipeline, on an outline in world units: orientation, crossing, the size limits and the mesh-scale
+// treatment of short edges and sharp corners. Shared links go through it too, so a received outline meets the same
+// rigorous bounds as a drawn one.
+export function finishOutline(outline: Float64Array): DrawnShape | Rejection {
+  let world: Float64Array = outline;
+  if (world.length < 6 || world.length > 8000 || !world.every(Number.isFinite)) return { ok: false, reason: 'tiny', detail: 'not an outline' };
   const a0 = signedArea(world);
   if (a0 < 0) world = reversed(world);
   if (selfIntersects(world)) return { ok: false, reason: 'self-intersecting', detail: 'outline crosses itself' };

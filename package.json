@@ -27,7 +27,8 @@
     "fonts": "node scripts/subset-fonts.mjs",
     "check:layout": "node scripts/layout-check.mjs",
     "size": "node scripts/bundle-size.mjs",
-    "clips": "node scripts/record-clips.mjs"
+    "clips": "node scripts/record-clips.mjs",
+    "smoke:story": "node scripts/story-smoke.mjs"
   },
   "devDependencies": {
     "@types/node": "^26.6.11",

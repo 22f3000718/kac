@@ -2,13 +2,14 @@ import { alignSigns } from '../draw/align';
 import type { Level } from '../draw/drum';
 import { Cancelled, DrumJobs } from '../draw/jobs';
 import type { DrumJobDone } from '../draw/protocol';
-import { PX_PER_UNIT, strokeToShape, type RejectReason } from '../draw/stroke';
+import { finishOutline, PX_PER_UNIT, strokeToShape, type RejectReason } from '../draw/stroke';
 import type { Mat4 } from '../render/gl';
 import { CameraRig, project, projectAll, tilted, topDown, viewProj, withParallax, type Rect } from './camera';
-import { COLORS, rgba, type Ctx, type Mode } from './context';
+import { COLORS, rgba, type Ctx, type DrawApi, type Mode } from './context';
 import { drumDataOf, velocityOf, type Drum, type DrawLook } from './drums';
 import { DUR, easeOut, reveal as revealEl, shake, tween } from './motion';
 import { alignLoop, resampleCount } from './outline';
+import { encodeOutline } from './share';
 import { timed } from './timing';
 
 // Rejection reasons in plain words.
@@ -63,6 +64,9 @@ export function createDrawMode(ctx: Ctx): Mode {
   let toastTimer = 0;
   const levels = new Float32Array(64);
   const comb = { peak: 0 };
+  const strikes = { intro: 0, drawn: 0 };
+  const shareBtn = document.getElementById('share') as HTMLButtonElement;
+  const quietHints = () => ctx.state.hero || ctx.storyActive();
 
   const toPx = (X: number, Y: number): [number, number] => [X * PX_PER_UNIT, -Y * PX_PER_UNIT];
   const toWorld = (x: number, y: number): [number, number] => [x / PX_PER_UNIT, -y / PX_PER_UNIT];
@@ -110,6 +114,7 @@ export function createDrawMode(ctx: Ctx): Mode {
     const first = !current || current.drum.id !== id;
     if (current && current.drum.id !== id) ctx.drums.drop(current.drum.id);
     current = { drum, level: r.level, intro };
+    shareBtn.hidden = intro;
     if (flood) drum.renderer.setRimOrigin(flood.x, flood.y);
     if (!intro) {
       st.drum = id;
@@ -122,7 +127,7 @@ export function createDrawMode(ctx: Ctx): Mode {
         introAt ??= now;
       } else {
         if (flood) flood.at = now;
-        ctx.hint('Tap the drum', 'anywhere on it; each spot sounds different');
+        if (!quietHints()) ctx.hint('Tap the drum', 'anywhere on it; each spot sounds different');
       }
     }
   };
@@ -167,8 +172,8 @@ export function createDrawMode(ctx: Ctx): Mode {
   const presetAt = (name: string, intro = false) => {
     const scale = intro ? Math.min(1.15, Math.max(0.5, (0.27 * Math.min(rect.w, rect.h)) / PX_PER_UNIT)) : 1;
     const p = preset(name, scale);
-    const cx = rect.w / 2 / PX_PER_UNIT;
-    const cy = -rect.h / 2 / PX_PER_UNIT;
+    const cx = (rect.x + rect.w / 2) / PX_PER_UNIT;
+    const cy = -(rect.y + rect.h / 2) / PX_PER_UNIT;
     jobs.cancel();
     if (!intro) flatten(performance.now());
     stroke = [];
@@ -191,17 +196,22 @@ export function createDrawMode(ctx: Ctx): Mode {
     void solve(polygon, performance.now(), intro);
   };
   for (const b of document.querySelectorAll<HTMLButtonElement>('#ctl-draw [data-preset]')) b.onclick = () => presetAt(b.dataset.preset!);
-  document.getElementById('clear')!.onclick = () => {
+  const clearStage = () => {
     gen++;
     jobs.cancel();
     if (current) ctx.drums.drop(current.drum.id);
     current = null;
+    shareBtn.hidden = true;
     st.drum = '';
     st.level = '';
     snap = null;
     flood = null;
     flatten(performance.now());
     ctx.status('');
+    introPoly = null;
+  };
+  document.getElementById('clear')!.onclick = () => {
+    clearStage();
     ctx.hint('Draw a closed shape', 'with a finger, a pen or the mouse');
   };
 
@@ -231,6 +241,58 @@ export function createDrawMode(ctx: Ctx): Mode {
     c.shadowBlur = 0;
   };
 
+  // Share: the drawn outline in the link's fragment (nothing is sent anywhere).
+  shareBtn.onclick = async () => {
+    if (!current || current.intro) return;
+    const url = `${location.origin}${location.pathname}#d=${encodeOutline(current.drum.outline)}`;
+    try {
+      await navigator.clipboard.writeText(url);
+      ctx.cue('Link copied. Whoever opens it gets this drum, and can try to hear its shape.');
+    } catch {
+      history.replaceState(null, '', url);
+      ctx.cue('The link to this drum is now in the address bar: copy it from there.');
+    }
+  };
+
+  const api: DrawApi = {
+    clear: () => clearStage(),
+    intro() {
+      if (current?.intro || (introPoly && !current)) return;
+      gen++;
+      jobs.cancel();
+      if (current) ctx.drums.drop(current.drum.id);
+      current = null;
+      st.drum = '';
+      st.level = '';
+      shareBtn.hidden = true;
+      introAt = null;
+      rung = false;
+      presetAt('pebble', true);
+    },
+    drawn: () => (current && !current.intro ? current.drum.outline : null),
+    strikes: () => ({ ...strikes }),
+    load(outline) {
+      const shape = finishOutline(outline);
+      if (!shape.ok) return PLAIN[shape.reason];
+      const cx = (rect.x + rect.w / 2) / PX_PER_UNIT, cy = -(rect.y + rect.h / 2) / PX_PER_UNIT;
+      let mx = 0, my = 0;
+      const n = shape.polygon.length / 2;
+      for (let i = 0; i < shape.polygon.length; i += 2) {
+        mx += shape.polygon[i] / n;
+        my += shape.polygon[i + 1] / n;
+      }
+      const poly = Float64Array.from(shape.polygon, (v, i) => v + (i % 2 ? cy - my : cx - mx));
+      jobs.cancel();
+      introPoly = null;
+      flatten(performance.now());
+      stroke = [];
+      snap = null;
+      floodFrom(cx, cy, poly);
+      void solve(poly, performance.now());
+      return null;
+    },
+  };
+
   let introStarted = false;
   const startStroke = (ev: PointerEvent, x: number, y: number) => {
     gen++;
@@ -252,9 +314,10 @@ export function createDrawMode(ctx: Ctx): Mode {
       this.layout();
       if (!introStarted) {
         introStarted = true;
-        ctx.hint('Tap the drum.', 'Or draw your own.');
+        if (!quietHints()) ctx.hint('Tap the drum.', 'Or draw your own.');
         presetAt('pebble', true);
-      } else ctx.hint(current ? null : 'Draw a closed shape', current ? undefined : 'with a finger, a pen or the mouse');
+      } else if (quietHints()) ctx.hint(null);
+      else ctx.hint(current ? null : 'Draw a closed shape', current ? undefined : 'with a finger, a pen or the mouse');
     },
     exit() {
       drawing = false;
@@ -328,6 +391,9 @@ export function createDrawMode(ctx: Ctx): Mode {
     down(ev, x, y) {
       if (current && ctx.drums.strikeAt(current.drum, vp, rect, x, y, velocityOf(ev), ev.timeStamp)) {
         press = { x, y };
+        strikes[current.intro ? 'intro' : 'drawn']++;
+        ctx.explain('still', 'The glowing lines stay still while the rest of the drum moves.');
+        if (!ctx.strip.el.classList.contains('off')) ctx.explain('notes', 'Each line in the strip below is one note your drum plays.');
         if (!rung) {
           rung = true;
           ctx.hint(null);
@@ -360,6 +426,7 @@ export function createDrawMode(ctx: Ctx): Mode {
       else if (introPoly) out.push(projectAll(vp, rect, introPoly));
       return out;
     },
+    api,
     up(ev) {
       press = null;
       if (!drawing) return;

@@ -59,8 +59,13 @@ async function helpers(page) {
     await page.waitFor('window.__app && (window.__app.ready || window.__app.error)', 30_000);
     const readyMs = Date.now() - t0;
     check(!(await h.app('error')), `app ready ${readyMs} ms after launch (Chrome start included)`);
+    const hero = await page.evaluate("({ on: window.__app.hero, text: document.getElementById('band-main').innerText })");
+    const headline = hero.text.split(/\r?\n/)[0];
+    check(hero.on && headline === 'Every shape makes its own sound.', `first visit: the hero ("${headline}")`);
+    await h.click('#hero-play');
+    await sleep(300);
     const hint = await page.evaluate("document.getElementById('hint').textContent");
-    check(hint.startsWith('Tap the drum.'), `first screen: "${hint}"`);
+    check(hint.startsWith('Tap the drum.') && !(await page.evaluate('window.__app.hero')), `"Just play": the intro drum and "${hint}"`);
     await page.waitFor('window.__app.render.pipeline === "hdr" || window.__app.render.note', 10_000);
     check(true, `render pipeline: ${await page.evaluate('window.__app.render.pipeline + ", " + window.__app.render.samples + "x MSAA, bloom " + window.__app.render.bloomMips')}`);
     await h.shot('app-first.png');

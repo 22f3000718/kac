@@ -8,8 +8,8 @@ import gwwReplayData from '../mystery/gwwReplay.json';
 import type { Mat4 } from '../render/gl';
 import { gwwPolygon } from '../spectral/meshgen/gww';
 import { mulberry32 } from '../spectral/rng';
-import { fitView, project, projectAll, viewProj, withParallax, type Cam, type Rect } from './camera';
-import { COLORS, rgba, splitRect, type Ctx, type Mode } from './context';
+import { fitView, PARALLAX_MAX, project, projectAll, viewProj, withParallax, type Cam, type Rect } from './camera';
+import { COLORS, rgba, splitRect, type Ctx, type IsoApi, type Mode } from './context';
 import { velocityOf, type Drum } from './drums';
 import { poolSize, SpectrumPool } from './pools';
 import type { Comb } from './strip';
@@ -97,9 +97,10 @@ export function createIsoMode(ctx: Ctx): Mode {
     // One scale for both: the drums have the same area, and the camera should not hide that.
     const band = (r: Rect) => ({ ...r, h: r.h - LABEL_BAND });
     // Padding leaves room for the slow drift and the pointer parallax.
-    const fits = shapes.map((o, i) => fitView(band(rects[i]), o, 0.85, 44, 0.22 * centre(o)[2]));
+    const wob = PARALLAX_MAX + (view === 'pair' ? 0.06 : 0);
+    const fits = shapes.map((o, i) => fitView(band(rects[i]), o, 0.85, 24, 0.22 * centre(o)[2], undefined, wob));
     const dist = Math.max(...fits.map((c) => c.dist));
-    cams = shapes.map((o, i) => fitView(band(rects[i]), o, 0.85, 44, 0.22 * centre(o)[2], dist));
+    cams = shapes.map((o, i) => fitView(band(rects[i]), o, 0.85, 24, 0.22 * centre(o)[2], dist, wob));
   };
 
   const startReplay = () => {
@@ -221,7 +222,9 @@ export function createIsoMode(ctx: Ctx): Mode {
     btn.replay.hidden = v !== 'pair';
     btn.reveal.hidden = v === 'pair';
     btn.listen.hidden = v === 'pair';
-    ctx.strip.setMirror(true, v === 'pair' ? ['drum A', 'drum B'] : ['hidden drum', 'candidate']);
+    ctx.strip.setMirror(true, v === 'pair' ? ['drum A', 'drum B'] : ['mystery drum', 'candidate']);
+    if (v === 'pair') ctx.explain('pair', 'Two different shapes. Press Strike both and compare their notes in the strip.');
+    else ctx.explain('candidates', 'A mystery drum made a sound: which of these outlines could have made it?');
     ctx.sheet(v === 'pair' ? 'Two drums, one sound' : 'Checking the candidates…');
     if (v === 'pair') {
       gen++;
@@ -240,11 +243,26 @@ export function createIsoMode(ctx: Ctx): Mode {
     void ctx.sound.start();
     if (check?.hidden) void ctx.drums.strikeThree(check.hidden);
   };
-  btn.both.onclick = () => {
+  let both = 0;
+  const strikeBoth = () => {
     void ctx.sound.start();
+    if (pair[0] && pair[1]) both++;
     const now = performance.now();
     // Both at once, each at the same spot relative to its inscribed circle.
     for (const d of pair) if (d) ctx.drums.strikeWorld(d, d.center[0] + 0.3 * d.size, d.center[1] + 0.2 * d.size, 0.9, now);
+  };
+  btn.both.onclick = strikeBoth;
+  const api: IsoApi = {
+    view: (v) => {
+      if (!started) {
+        started = true;
+        setView(v);
+        startReplay();
+      } else setView(v);
+    },
+    ready: () => !!(pair[0] && pair[1]),
+    strikeBoth,
+    bothStrikes: () => both,
   };
 
   return {
@@ -337,6 +355,7 @@ export function createIsoMode(ctx: Ctx): Mode {
     },
     move() {},
     up() {},
+    api,
     shapes() {
       if (cams.length < 2) return [];
       if (view === 'pair') return replay.runs.map((r, i) => projectAll(vps[i], rects[i], r.final));

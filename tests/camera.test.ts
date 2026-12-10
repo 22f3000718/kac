@@ -81,4 +81,22 @@ describe('fitView', () => {
     expect(Math.abs((a + b) / 2 - (r.x + r.w / 2))).toBeLessThan(4);
     expect(Math.max(b - a - (r.w - 48), d - c - (r.h - 48))).toBeGreaterThan(-60); // it fills the rect in one direction
   });
+
+  it('keeps the outline inside the rect under parallax of up to +-3 degrees in tilt and yaw', () => {
+    const r = { x: 0, y: 150, w: 900, h: 500 };
+    const pts: number[] = [];
+    for (let i = 0; i < 64; i++) pts.push(2 * Math.cos((2 * Math.PI * i) / 64), 1.4 * Math.sin((2 * Math.PI * i) / 64));
+    const cam = fitView(r, pts, 0.85, 20, 0.3);
+    for (const dt of [-1, -0.5, 0, 0.5, 1])
+      for (const dy of [-1, 0, 1]) {
+        const vp = viewProj(withParallax(cam, { pitch: (dt * 3 * Math.PI) / 180, yaw: (dy * 3 * Math.PI) / 180 }), r);
+        for (let i = 0; i < pts.length; i += 2) {
+          const [x, y] = project(vp, r, pts[i], pts[i + 1]);
+          expect(x).toBeGreaterThanOrEqual(r.x + 20 - 0.5);
+          expect(x).toBeLessThanOrEqual(r.x + r.w - 20 + 0.5);
+          expect(y).toBeGreaterThanOrEqual(r.y + 20 - 0.5);
+          expect(y).toBeLessThanOrEqual(r.y + r.h - 20 + 0.5);
+        }
+      }
+  });
 });

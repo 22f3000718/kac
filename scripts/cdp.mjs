@@ -2,7 +2,7 @@
 // the Vite dev server, starts the installed Chrome (headless, throwaway profile, no download), opens a page and
 // returns a Chrome DevTools Protocol client for it. Uses Node's built-in WebSocket.
 import { spawn } from 'node:child_process';
-import { existsSync, mkdirSync, readFileSync, rmSync } from 'node:fs';
+import { existsSync, mkdirSync, readdirSync, readFileSync, rmSync } from 'node:fs';
 import { join } from 'node:path';
 import { setTimeout as sleep } from 'node:timers/promises';
 import { fileURLToPath } from 'node:url';
@@ -13,6 +13,7 @@ export { sleep };
 const root = fileURLToPath(new URL('..', import.meta.url));
 
 let built = null;
+let profiles = 0;
 export function ensureBuild() {
   built ??= build({ root, logLevel: 'warn' });
   return built;
@@ -29,8 +30,16 @@ export async function openPage(path, chromeFlags = [], { preview: usePreview = !
   const server = baseUrl ? { resolvedUrls: { local: [baseUrl] }, close: async () => {} } : usePreview ? await preview({ root, logLevel: 'error', preview: { port: 0, strictPort: false } }) : await createServer({ root, logLevel: 'error', server: { port: 0, strictPort: false } });
   if (!usePreview && !baseUrl) await server.listen();
   const url = `${server.resolvedUrls.local[0]}${path}`;
-  const profile = join(root, 'node_modules', '.cache', 'chrome-cdp-profile');
-  rmSync(profile, { recursive: true, force: true, maxRetries: 20, retryDelay: 250 });
+  // A fresh profile folder per page: a Chrome that is slow to exit (a loaded machine) cannot block the next check.
+  const cache = join(root, 'node_modules', '.cache');
+  for (const old of existsSync(cache) ? readdirSync(cache).filter((d) => d.startsWith('chrome-cdp-')) : []) {
+    try {
+      rmSync(join(cache, old), { recursive: true, force: true, maxRetries: 2, retryDelay: 100 });
+    } catch {
+      // still held by a Chrome that is exiting: removed by a later run
+    }
+  }
+  const profile = join(cache, `chrome-cdp-${process.pid}-${++profiles}`);
   mkdirSync(profile, { recursive: true });
   const proc = spawn(chrome, ['--headless=new', '--remote-debugging-port=0', `--user-data-dir=${profile}`, '--no-first-run', '--no-default-browser-check', ...chromeFlags, url], { stdio: 'ignore' });
   const close = async () => {

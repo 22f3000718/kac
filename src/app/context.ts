@@ -23,6 +23,43 @@ export interface Ctx {
   stageRect(): Rect; // the stage above the spectrum strip, CSS px within the canvas
   math(): boolean; // the "Show the math" layer is on
   sheet(text: string): void; // the one-line summary of the side panel (the collapsed bottom sheet on phones)
+  band(content: HTMLElement | null): void; // the hero or story card at the top of the stage (shapes fit below it)
+  cue(text: string | null, warn?: boolean): void; // the one-line cue under the band
+  explain(key: string, text: string): void; // a plain caption the first time a beginner meets something (once ever)
+  go(mode: string): void; // switch mode
+  api<K extends keyof Apis>(mode: K): Apis[K];
+  storyActive(): boolean;
+}
+
+// What the story (and share links) drive in each mode.
+export interface DrawApi {
+  intro(): void; // make sure the preset intro drum is on stage
+  clear(): void; // an empty stage
+  drawn(): Float64Array | null; // the visitor's drawn drum (world units), if one is on stage
+  strikes(): { intro: number; drawn: number };
+  load(outline: Float64Array): string | null; // a received outline: placed and solved, or the plain reason it can't be
+}
+export type HiddenSpec = { kind: 'game'; game: number } | { kind: 'outline'; outline: Float64Array; label: string };
+export interface HearApi {
+  hide(spec: HiddenSpec): void;
+  hidden(): HiddenSpec | null;
+  listens(): number;
+  listen(): void;
+  investigate(): void;
+  reveal(): void;
+  onEvent(cb: ((e: { type: 'estimates'; area: number; perimeter: number } | { type: 'progress' } | { type: 'done' }) => void) | null): void;
+  outcome(): null | { verdict: string; bestFits: boolean; shapeError: number | null };
+}
+export interface IsoApi {
+  view(v: 'pair' | 'gww' | 'decoy'): void;
+  ready(): boolean;
+  strikeBoth(): void;
+  bothStrikes(): number;
+}
+export interface Apis {
+  draw: DrawApi;
+  hear: HearApi;
+  iso: IsoApi;
 }
 
 export interface Mode {
@@ -34,6 +71,7 @@ export interface Mode {
   move(ev: PointerEvent, x: number, y: number): void;
   up(ev: PointerEvent, x: number, y: number): void;
   shapes?(): number[][]; // outlines drawn on the stage, projected to CSS px (x, y pairs), for the layout check
+  api?: DrawApi | HearApi | IsoApi;
 }
 
 // Exposed as window.__app for the browser checks.
@@ -43,8 +81,10 @@ export interface AppState {
   math: boolean;
   mode: string;
   drawErrors: string[];
+  story: { active: boolean; step: string; index: number; done: boolean; fallback: string; outcome: null | { title: string; verdict: string; bestFits: boolean; shapeError: number | null } };
+  hero: boolean;
   draw: { drum: string; level: string; tilted: boolean; runs: { outcome: string; coarseMs: number | null; fineMs: number | null }[] };
-  hear: { hiddenReady: boolean; investigation: null | { kind: 'mystery' | 'gww' | 'decoy'; done: boolean; verdict: string | null; fits: boolean[]; ms: number; error: string } };
+  hear: { hiddenReady: boolean; hiddenKind: string; investigation: null | { kind: 'mystery' | 'gww' | 'decoy'; done: boolean; verdict: string | null; fits: boolean[]; ms: number; error: string } };
   iso: { done: boolean; view: string; check: null | { kind: 'gww' | 'decoy'; done: boolean; verdict: string | null; fits: boolean[]; error: string } };
   // log: rendered-frame times and main-thread work per rendered frame (ms), the last 2000, for the browser checks.
   // slow: main-thread steps over 8 ms, labelled (the long-task check attributes long tasks with them).

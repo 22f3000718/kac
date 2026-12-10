@@ -78,6 +78,7 @@ nav.modes button[aria-selected='true'] { background: var(--raised-2); color: var
 .strip.mirror .strip-plot::after { content: ''; position: absolute; left: 0; right: 0; top: 50%; border-top: 1px solid var(--line); }
 .strip.mirror .strip-plot i { bottom: calc(50% - 3px); }
 .strip-axis { position: relative; height: 16px; }
+.strip.off { visibility: hidden; }
 .strip-axis span { position: absolute; top: 1px; transform: translateX(-50%); font-size: 12px; line-height: 14px; color: var(--quiet); }
 .strip-side { position: absolute; left: 0; font-size: 12px; line-height: 14px; color: var(--quiet); }
 .strip-side.up { top: 0; }
@@ -137,6 +138,7 @@ body:not(.math) #source { margin-left: auto; }
 .meter .fill { position: absolute; left: 0; top: 0; bottom: 0; width: 0; border-radius: 2px; background: #3d4a5c; transition: width 0.24s ease-out, background 0.24s; }
 .meter.match .fill { background: var(--accent); box-shadow: 0 0 8px rgba(95, 212, 255, 0.6); }
 .meter .tick { position: absolute; top: -4px; bottom: -4px; width: 1px; background: var(--dim); }
+.meter-caption { font-size: 12px; color: var(--quiet); }
 .meter-scale { display: flex; justify-content: space-between; font-size: 12px; color: var(--quiet); }
 .inv-status { font-family: var(--mono); font-size: 12px; color: var(--dim); margin-top: 6px; }
 .truth { color: var(--warm); }
@@ -196,4 +198,45 @@ body:not(.math) #source { margin-left: auto; }
 }
 @media (prefers-reduced-motion: reduce) {
   .hint, .toggle .track, .toggle .track::after, .meter .fill { transition: none; }
+}
+
+/* The band: a top overlay on the stage for the hero, the story card and the one-line cue. Shapes are fitted below
+   it (ctx.stageRect), so its text never covers a drum. */
+.top-end { display: flex; align-items: center; gap: 4px; }
+.band { position: absolute; left: 0; right: 0; top: 0; padding: 16px 24px 0; display: flex; flex-direction: column; align-items: center; gap: 8px; pointer-events: none; z-index: 2; }
+.band button, .band a { pointer-events: auto; }
+#band-main:empty { display: none; }
+.card { max-width: 46em; text-align: center; }
+.card .chapter { font-size: 12px; letter-spacing: 0.08em; text-transform: uppercase; color: var(--accent); }
+.card h1, .card h2 { margin: 4px 0 0; font-weight: 500; color: var(--ink); }
+.card h1 { font-size: 32px; line-height: 1.15; font-weight: 400; }
+.card h2 { font-size: 22px; line-height: 1.25; }
+.card p { margin: 6px auto 0; font-size: 16px; line-height: 1.45; color: var(--dim); max-width: 40em; }
+.card .row { display: flex; gap: 8px; justify-content: center; flex-wrap: wrap; margin-top: 14px; }
+.card .note { color: var(--warm); }
+.cue { min-height: 24px; font-size: 14px; line-height: 24px; color: var(--dim); text-align: center; max-width: 100%; }
+.cue.warn { color: #ffd2c8; }
+.cue:empty { visibility: hidden; }
+.dots { display: flex; gap: 6px; list-style: none; margin: 0 6px 0 0; padding: 0; align-items: center; }
+.dots li { width: 8px; height: 8px; border-radius: 50%; background: var(--line); }
+.dots li.gap { width: 4px; background: none; }
+.dots li.done { background: #2f4b61; }
+.dots li.on { background: var(--accent); }
+dialog#about { max-width: min(34em, calc(100% - 32px)); background: var(--raised); color: var(--ink); border: 1px solid var(--line); border-radius: 16px; padding: 20px 24px; font-size: 15px; line-height: 1.5; }
+dialog#about::backdrop { background: rgba(2, 3, 6, 0.7); }
+dialog#about h2 { font-size: 22px; font-weight: 500; margin: 0 0 8px; }
+dialog#about h3 { font-size: 12px; letter-spacing: 0.08em; text-transform: uppercase; color: var(--quiet); margin: 16px 0 4px; font-weight: 500; }
+dialog#about p { margin: 6px 0; color: var(--dim); }
+dialog#about a { color: var(--accent); }
+.about-actions { display: flex; gap: 8px; margin-top: 18px; flex-wrap: wrap; }
+@media (max-width: 900px) {
+  .band { padding: 10px 14px 0; gap: 4px; }
+  .card h1 { font-size: 24px; }
+  .card h2 { font-size: 18px; }
+  .card p { font-size: 14px; }
+  .card .row { margin-top: 10px; }
+  .dots { width: 100%; justify-content: center; margin: 0; }
+  #ctl-story { width: 100%; justify-content: center; }
+  .top-end .btn.quiet { padding: 6px 4px; }
+  .toggle span:last-child { font-size: 13px; }
 }

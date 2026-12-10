@@ -18,6 +18,8 @@ const siteHeaders = Object.fromEntries(deployed.headers.find((h) => h.source ===
 
 export default defineConfig({
   plugins: [absoluteOgImage()],
+  // The public source repository, linked from the About panel and the footer (VITE_REPO_URL overrides it).
+  define: { 'import.meta.env.VITE_REPO_URL': JSON.stringify(process.env.VITE_REPO_URL ?? 'https://github.com/22f3000718/kac') },
   preview: { headers: siteHeaders },
   worker: { format: 'es' },
   build: {

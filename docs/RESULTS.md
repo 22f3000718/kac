@@ -314,3 +314,37 @@ target.
 
 Screenshots: screens-v2/ (the 22 of the earlier set, same names). Clips (npm run clips, WebM VP8 recorded in the page,
 with stills): screens-v2/clips/intro.webm, draw-and-ring.webm, strike-both.webm.
+
+## M7 Beginner-friendliness pass (2026-12-09 to 2026-12-10)
+
+**Drawn drums heard back** (tests/slow/drawn.test.ts, Node, recorded without a gate). Six drawn-like blobs (random 2-,
+3- and 5-fold wobbles, aspect 0.7 to 1, strokes put through the real stroke pipeline), each investigated as the app
+does (three searches, 20 modes, target from a reference mesh):
+
+| Blob | Verdict | Searches fitting | Best residual over 20 modes | Best shape, distance from the drawing |
+|---|---|---|---|---|
+| 0 | One drum fits | 2 of 3 | 3.9e-4 | 0.7% |
+| 1 | No fit found | 0 of 3 | 1.8e-3 | 3.0% |
+| 2 | One drum fits | 3 of 3 | 5.9e-4 | 1.5% |
+| 3 | One drum fits | 3 of 3 | 4.0e-4 | 5.5% |
+| 4 | One drum fits | 3 of 3 | 5.7e-4 | 0.8% |
+| 5 | One drum fits | 1 of 3 | 8.7e-4 | 3.1% |
+
+Five of six fit, which is what the story's "Usually, yes." stands on; the sixth came within 3.0% of the shape while its
+spectrum missed the 0.1% threshold. The story's reveal follows each run's actual outcome. In the browser checks a
+drawing at 1440x900 was found within 0.4% ("Usually, yes."); a smaller drawing at 390x844 came within 5.0% without
+passing the threshold, and the story said "Close.".
+
+**Checks** (headless Chrome 158, production build):
+
+| Check | Result |
+|---|---|
+| npm run smoke:story | the whole story at 1440x900 and 390x844 and again under reduced motion, from the hero to the end card; the reveal's words match the real outcome; the not-star-shaped fallback (a U shape) at both sizes; skipping from each of the nine steps; Back, arrow keys, Escape; returning visitors get no hero; share links (copied, opened, heard back; a broken link handled); the "Sound on?" cue and the blocked-audio hint |
+| npm run check:layout | 59 states (the 33 earlier ones, all 12 story steps at both sizes, the About panel): no overlaps, nothing clipped, lowest contrast 4.76:1; negative controls caught |
+| npm run check:network, check:visual, smoke:app (functional items), npm test (124) | pass |
+| npm run size | 152.5 kB gzipped (347.4 kB raw), 8.4 kB more than after the UI pass (budget 30 kB) |
+
+**Timing under load.** Other apps kept this laptop 54 to 90% busy through these runs, and the timing gates failed with
+it: the full investigation 20.3 and 46.6 s (target 12 s), the solver benchmark 566 and 619 ms (gate 500 ms; 276 ms
+idle at M7), the first frame 0.95 to 3.1 s (0.70 s idle in the UI pass). The search, the solver and the first-screen
+code path are unchanged by this pass apart from 8 kB of first-screen script; these need re-measuring on a quiet machine.

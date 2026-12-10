@@ -181,8 +181,10 @@ void main() {
   float fres = 0.04 + 0.96 * pow(1.0 - nv, 5.0);
   vec3 col = albedo * (0.22 + 0.95 * ndl);
   col += 0.22 * tintCol * max(tp, tn); // the crests and troughs carry a little light of their own
-  col += fres * environment(reflect(-V, N));
-  col += (0.15 + fres) * 1.6 * pow(max(dot(N, H), 0.0), 160.0) * vec3(1.0, 0.98, 0.95);
+  // Reflection: the environment by Fresnel plus a broad key highlight, rolled off with x / (1 + x) so it stays below
+  // the bloom range. A steep crest facing the light reads as sheen, not as a blown-out white blob.
+  vec3 spec = fres * environment(reflect(-V, N)) + (0.12 + 0.5 * fres) * 0.9 * pow(max(dot(N, H), 0.0), 90.0) * vec3(1.0, 0.98, 0.95);
+  col += 0.45 * spec / (1.0 + spec);
   col += vec3(0.10, 0.24, 0.55) * 0.35 * pow(1.0 - nv, 3.0); // Fresnel rim light
   // Faint iso-height lines at |t| = 0.2, 0.4, ... (t = 0 is the nodal set, drawn exactly below).
   float tc = t * 5.0;

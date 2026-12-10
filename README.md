@@ -5,23 +5,34 @@
 
 **Live:** _link to be added after the first deployment_
 
-Draw any closed shape and it becomes a drum. The sound and the vibration come from the Laplacian eigenmodes of exactly
-that shape, computed in your browser. Then try the inverse problem: listen to a hidden drum and recover its outline from
-its spectrum alone. And meet two different drums that sound exactly alike.
+Every shape makes its own sound. KAC lets you hear that, and then asks the reverse question, the one it is about: from
+the sound alone, can a computer work out the shape? Usually it can. Sometimes no one can, because two different drums
+can play exactly the same notes.
 
-Three modes:
+You draw any closed shape and it becomes a drum, with the sound and the motion computed in your browser from the
+Laplacian eigenmodes of exactly that shape. Then KAC hides a drum, listens to it, and reconstructs its outline from its
+spectrum (its notes) alone: an inverse problem solved by fitting eigenvalues with exact gradients. Finally it plays the
+Gordon, Webb and Wolpert pair, where the answer is provably no.
 
-- **Draw.** A drawn outline is meshed and solved in about a fifth of a second, then refined. Tap anywhere on the
-  membrane: each spot excites the modes differently, and the nodal lines glow. A strip under the drum shows its
-  spectrum, one line per mode, lit by what is sounding.
-- **Hear the shape.** A hidden drum you can only hear. Listen, investigate, reveal: the investigator estimates its area
-  and perimeter from the spectrum, runs three shape searches in parallel, and gives a verdict in fixed words.
-- **The isospectral drums.** Gordon, Webb and Wolpert's pair: two shapes, one spectrum. Strike both and the two combs
-  light up in the same places. Two candidate checks test given outlines against a hidden drum's spectrum: the pair (both
-  fit) and a decoy rectangle with the same area and perimeter (it does not).
+A one-minute story walks a first-time visitor through all three, with the visitor's own drawing as the drum that gets
+heard back. Then three modes for free play:
 
-The page has two layers: plain sentences and pictures, and a "Show the math" switch that adds every number behind them
-(estimates with uncertainties, residuals, thresholds, eigenvalue tables, render statistics).
+- **Hear it back.** A mystery drum you can only hear. The computer estimates its area and perimeter from the spectrum,
+  runs three shape searches in parallel, and gives a verdict in fixed words; then Reveal shows the truth. A drawing can
+  be shared as a link (the outline travels in the URL fragment, never to a server) and opened as a guess-my-drum
+  challenge.
+- **Play a drum.** Draw a shape, or start from a preset, and tap it anywhere: each spot sounds a little different, and
+  the still (nodal) lines glow. A strip under the drum shows its notes, lit by what is sounding.
+- **Two drums, one sound.** The isospectral pair. Strike both and their notes light up in the same places. Two candidate
+  checks test given outlines against a hidden drum's spectrum: the pair (both fit) and a decoy rectangle with the same
+  area and perimeter (it does not).
+
+The page has two layers: plain sentences and pictures, and a "Show the math" switch that adds every number behind them.
+
+### Related work
+
+Eigendrum (Basel Ashraf, 2026) is a draw-and-hear tool for the forward direction, from a shape to its sound. KAC's own
+contribution is the inverse direction: hearing the shape back, with honest verdicts about when that works.
 
 Everything is synthesized and drawn procedurally, and nothing runs on a server. Every number below comes from
 [docs/RESULTS.md](docs/RESULTS.md), which names the test or script that produces it.
@@ -137,6 +148,12 @@ perimeter, and all 51 estimates lie within their stated uncertainties (RESULTS.m
   the truncated outline, a change of domain of size about h^(2π/θ) in λ, not a discretization error.
 - **The inverse search can show that a shape fits, never that it is the only one.** Two of 20 random targets were matched
   (search residual 4.5e-4) by shapes 3.4% and 4.2% away (RESULTS.md, M5).
+- **Timing depends on the machine's load.** The full investigation (three searches in parallel) was targeted at 12 s on
+  the development laptop (Intel Iris Xe, 4 cores). Measured in headless Chrome: 11.1 to 12.5 s with the machine
+  otherwise quiet, 12.5 to 20.8 s with other apps keeping it 33 to 85% busy. A single solver run (the 3,000-vertex
+  benchmark) took 276 ms idle and 399 to 456 ms loaded (RESULTS.md, M7 and the UI pass).
+- **Sound on iPhones and iPads.** iOS mutes web audio when the ring/silent switch is set to silent, even with the volume
+  up. The page shows a hint when audio does not start after a tap; flipping the switch (or using headphones) fixes it.
 
 ## How it was built
 
@@ -169,7 +186,8 @@ Browser checks drive the production build in headless Chrome (installed Chrome; 
 |---|---|
 | `npm run smoke:app` | the app: all three modes, the investigation time, touch at 375 px, the math layer, the LDR fallback and reduced motion (checked on pixels), the no-WebGL fallback |
 | `npm run perf:app` | 60 fps with the full render pipeline at 1440x900, frame work, tap-to-sound latency, no long task over 50 ms while drawing, tapping or switching modes, adaptive quality under forced slow frames |
-| `npm run check:layout` | 33 states at 1440x900 and 390x844: no text over text or over a drawn shape, nothing clipped, WCAG AA contrast; negative controls must be caught |
+| `npm run smoke:story` | the story end to end at 1440x900 and 390x844 (the reveal's words checked against the real outcome), the not-star-shaped fallback, skipping from every step, keys, share links, the sound cues, and the story under reduced motion |
+| `npm run check:layout` | 59 states at 1440x900 and 390x844, every story step included: no text over text or over a drawn shape, nothing clipped, WCAG AA contrast; negative controls must be caught |
 | `npm run check:network` | no network calls on any page: fetch, XHR, WebSocket, EventSource and sendBeacon stubbed, workers watched |
 | `npm run check:visual` | GPU displacement against the CPU (1.4e-6) and nodal lines within 0.75 px of the P1 zero set |
 | `npm run smoke:visual`, `smoke:audio`, `smoke:draw`, `smoke:mystery`, `smoke:investigator` | frame rate, tap-to-sound latency, drawing, solving |
@@ -184,7 +202,7 @@ On Windows, run tests through `npm test`: a launcher works around a Vitest drive
 
 A static site: `npm run build`, then serve `dist/`. [vercel.json](vercel.json) sets the build and long-lived caching
 for hashed assets. It also sets a Content-Security-Policy with `connect-src 'none'`, so even the browser would refuse
-a network call. Set `SITE_URL` at build time for an absolute og:image URL, and `VITE_REPO_URL` to link the source from
+a network call. Set `SITE_URL` at build time for an absolute og:image URL; `VITE_REPO_URL` overrides the source link (by default https://github.com/22f3000718/kac) shown from
 the footer. `npm run og` re-renders the share image from a real eigenmode.
 
 The app needs no cross-origin isolation (COOP/COEP): it uses no SharedArrayBuffer, no Atomics and no high-resolution

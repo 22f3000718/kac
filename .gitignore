@@ -25,3 +25,7 @@ pnpm-debug.log*
 .DS_Store
 Thumbs.db
 screens-phases/
+screens/
+screens-v2/
+screens-v3/
+*.zip

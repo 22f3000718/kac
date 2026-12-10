@@ -1,6 +1,6 @@
 import { DrumJobs } from '../draw/jobs';
 import type { DrumJobDone } from '../draw/protocol';
-import { perimeter, signedArea } from '../geom/polygon';
+import { inradius, perimeter, signedArea } from '../geom/polygon';
 import { shapeError } from '../inverse/shapeError';
 import { SmoothShape } from '../inverse/smoothShape';
 import { investigateSpectrum, VERDICT_TEXT, type InvestigatorEnv, type Verdict } from '../investigator/investigate';
@@ -9,7 +9,7 @@ import { REFERENCE_SEED, SCORING_SEED } from '../investigator/reference';
 import { answerViewRadius, hiddenDrumParams } from '../mystery/request';
 import type { Mat4 } from '../render/gl';
 import { fitView, project, projectAll, viewProj, withParallax, type Cam, type Rect } from './camera';
-import { COLORS, rgba, SEARCH_STYLES, type Ctx, type Mode } from './context';
+import { COLORS, rgba, SEARCH_STYLES, type Ctx, type HearApi, type HiddenSpec, type Mode } from './context';
 import { velocityOf, type Drum } from './drums';
 import { DUR, tween } from './motion';
 import { poolSize, SearchPool, SpectrumPool } from './pools';
@@ -19,6 +19,23 @@ type Done = DrumJobDone & { ok: true };
 type Step = 1 | 2 | 3 | 4; // listen, investigate, reveal, revealed
 
 const LABEL_BAND = 36; // px reserved under the shapes for their label
+
+// Distance from (cx, cy) along direction th to the first boundary crossing.
+function rayRadius(p: ArrayLike<number>, cx: number, cy: number, th: number): number {
+  const dx = Math.cos(th), dy = Math.sin(th);
+  let best = Infinity;
+  const n = p.length >> 1;
+  for (let i = 0, j = n - 1; i < n; j = i++) {
+    const ax = p[2 * j] - cx, ay = p[2 * j + 1] - cy;
+    const ex = p[2 * i] - p[2 * j], ey = p[2 * i + 1] - p[2 * j + 1];
+    const den = dx * ey - dy * ex;
+    if (Math.abs(den) < 1e-15) continue;
+    const t = (ax * ey - ay * ex) / den;
+    const u = (ax * dy - ay * dx) / den;
+    if (t > 0 && u >= 0 && u <= 1) best = Math.min(best, t);
+  }
+  return best;
+}
 
 // Hear the shape: a hidden drum you can only hear (the sound tile), three searches that reconstruct it from its
 // spectrum (the hero canvas), and the verdict; then Reveal. The flow shows one step's action at a time.
@@ -37,8 +54,8 @@ export function createHearMode(ctx: Ctx): Mode {
   const tile = document.createElement('button');
   tile.className = 'tile';
   tile.hidden = true;
-  tile.setAttribute('aria-label', 'Hidden drum: tap to listen');
-  tile.innerHTML = '<b>Hidden drum</b><span>Tap to listen</span><div class="strip-plot"></div>';
+  tile.setAttribute('aria-label', 'Mystery drum: tap to listen');
+  tile.innerHTML = '<b>Mystery drum</b><span>Tap to listen</span><div class="strip-plot"></div>';
   document.getElementById('stage')!.append(tile);
   const tileComb = new Strip(ctx.gl, tile);
   const btn = {
@@ -49,7 +66,10 @@ export function createHearMode(ctx: Ctx): Mode {
   };
   let seed = Number(new URLSearchParams(location.search).get('seed') ?? Date.now() % 100000);
   let hero: Rect = { x: 0, y: 0, w: 1, h: 1 };
-  let hidden: { game: number; outline: Float64Array; radiusAt: (th: number) => number; drum: Drum | null; t: Float64Array | null } | null = null;
+  let hidden: { spec: HiddenSpec; seed: number; outline: Float64Array; center: [number, number]; radiusAt: (th: number) => number; drum: Drum | null; t: Float64Array | null } | null = null;
+  let listens = 0;
+  let onEvent: Parameters<HearApi['onEvent']>[0] = null;
+  let outcome: ReturnType<HearApi['outcome']> = null;
   let morphs: (Float64Array | null)[] = [];
   let lambdas: (Float64Array | null)[] = [];
   let rms: number[] = [];
@@ -74,7 +94,7 @@ export function createHearMode(ctx: Ctx): Mode {
     btn.investigate.hidden = s !== 2;
     btn.reveal.hidden = s !== 3;
     btn.next.className = s === 4 ? 'btn primary' : 'btn';
-    ctx.sheet(['', 'Step 1 of 3 · Listen to the hidden drum', 'Step 2 of 3 · Investigate its shape', 'Step 3 of 3 · Reveal the true outline', 'Revealed · the true outline is dashed'][s]);
+    ctx.sheet(['', 'Step 1 of 3 · Listen to the mystery drum', 'Step 2 of 3 · Work out its shape', 'Step 3 of 3 · Reveal the true outline', 'Revealed · the true outline is dashed'][s]);
   };
 
   const reset = () => {
@@ -88,27 +108,55 @@ export function createHearMode(ctx: Ctx): Mode {
     pulses.length = 0;
     answer = null;
     revealed = null;
+    outcome = null;
     ctx.drums.dropAll((id) => !id.startsWith('hear-') || id === 'hear-hidden');
   };
 
   // The camera frames a circle of the size the spectrum implies (its area), so the morph starts and ends in view.
+  let frameR = 0;
   const frameFor = (R: number) => {
+    frameR = R;
     const pts: number[] = [];
     for (let i = 0; i < 48; i++) pts.push(R * Math.cos((2 * Math.PI * i) / 48), R * Math.sin((2 * Math.PI * i) / 48));
     cam = fitView({ ...hero, h: hero.h - LABEL_BAND }, pts, 0.85, 20, 0.15 * R);
   };
 
-  const loadHidden = async (game: number) => {
+  // A mystery drum: a numbered game drum (a smooth shape), or any outline (a drawing, a shared link), moved to its
+  // centroid (the sound does not depend on where a drum is).
+  const loadHidden = async (spec: HiddenSpec) => {
     reset();
     st.hiddenReady = false;
     setStep(1);
     btn.listen.disabled = true;
-    const shape = SmoothShape.create(3, hiddenDrumParams(game));
-    const outline = shape.outline(256);
-    const h = { game, outline, radiusAt: (th: number) => shape.radius(th), drum: null as Drum | null, t: null as Float64Array | null };
+    let outline: Float64Array, center: [number, number], radiusAt: (th: number) => number, seedOf: number;
+    if (spec.kind === 'game') {
+      const shape = SmoothShape.create(3, hiddenDrumParams(spec.game));
+      outline = shape.outline(256);
+      center = [0, 0];
+      radiusAt = (th) => shape.radius(th);
+      seedOf = spec.game;
+    } else {
+      const n = spec.outline.length / 2;
+      let mx = 0, my = 0;
+      for (let i = 0; i < spec.outline.length; i += 2) {
+        mx += spec.outline[i] / n;
+        my += spec.outline[i + 1] / n;
+      }
+      const o = Float64Array.from(spec.outline, (v, i) => v - (i % 2 ? my : mx));
+      const ins = inradius(o);
+      outline = o;
+      center = [ins.x, ins.y];
+      radiusAt = (th) => rayRadius(o, ins.x, ins.y, th);
+      // A seed for the search starts that depends only on the outline, so a shared drum is investigated the same way.
+      let hsh = 2166136261;
+      for (let i = 0; i < o.length; i++) hsh = Math.imul(hsh ^ Math.round(o[i] * 512), 16777619);
+      seedOf = 100000 + ((hsh >>> 0) % 100000);
+    }
+    st.hiddenKind = spec.kind;
+    const h = { spec, seed: seedOf, outline, center, radiusAt, drum: null as Drum | null, t: null as Float64Array | null };
     hidden = h;
-    panel.reset('A hidden drum', 'Its outline is hidden. Investigate estimates its area and perimeter from its spectrum alone (heat trace), then runs three searches from different near-circle starts, in parallel. A shape fits when its first 20 eigenvalues match to 0.1% rms.', 'This drum is hidden: you can only hear it. Listen, then let the investigator work out its shape from the sound alone.');
-    ctx.status('tuning a hidden drum…');
+    panel.reset('A mystery drum', 'Its outline is hidden. Investigate estimates its area and perimeter from its spectrum alone (heat trace), then runs three searches from different near-circle starts, in parallel. A shape fits when its first 20 eigenvalues match to 0.1% rms.', 'You can only hear this drum. Listen, then let the computer work out its shape from the sound alone.');
+    ctx.status('tuning a mystery drum…');
     const r = await jobs.run('fine', outline, 40, SCORING_SEED, 'clip');
     if (hidden !== h || !r.ok) return;
     h.drum = ctx.drums.install('hear-hidden', r, outline);
@@ -116,14 +164,15 @@ export function createHearMode(ctx: Ctx): Mode {
     const ref = await jobs.run('fine', outline, 40, REFERENCE_SEED, 'clip');
     if (hidden !== h || !ref.ok) return;
     h.t = ref.values;
-    frameFor(0.8 * answerViewRadius(h.t));
+    frameFor(answerViewRadius(h.t));
     st.hiddenReady = true;
     btn.listen.disabled = false;
-    ctx.status(`hidden drum: f₁ = ${h.drum.f1.toFixed(1)} Hz, λ₁ = ${h.t[0].toFixed(3)} (reference mesh)`);
+    ctx.status(`mystery drum: f₁ = ${h.drum.f1.toFixed(1)} Hz, λ₁ = ${h.t[0].toFixed(3)} (reference mesh)`);
   };
 
   const listen = async () => {
     if (!hidden?.drum) return;
+    listens++;
     if (step === 1) setStep(2);
     await ctx.drums.strikeThree(hidden.drum);
   };
@@ -146,7 +195,7 @@ export function createHearMode(ctx: Ctx): Mode {
     const gen = run;
     const t0 = performance.now();
     st.investigation = { kind: 'mystery', done: false, verdict: null, fits: [], ms: 0, error: '' };
-    panel.reset('Investigating', 'From the spectrum alone: area and perimeter from the heat trace, then three searches from different near-circle starts, in parallel. A shape fits when its first 20 eigenvalues match to 0.1% rms.', 'Three searches reshape a drum until it sounds like the hidden one.');
+    panel.reset('Working it out', 'From the spectrum alone: area and perimeter from the heat trace, then three searches from different near-circle starts, in parallel. A shape fits when its first 20 eigenvalues match to 0.1% rms.', 'Three searches reshape a drum until it sounds like the mystery drum.');
     ctx.status('three searches running');
     ctx.sheet('Step 2 of 3 · Three searches running…');
     const done = () => {
@@ -155,10 +204,13 @@ export function createHearMode(ctx: Ctx): Mode {
     };
     try {
       const report = await investigateSpectrum(hidden.t, env(gen), {
-        seed: hidden.game,
+        seed: hidden.seed,
         onEvent: (e) => {
           if (gen !== run) return;
-          if (e.type === 'estimates') panel.estimates(e.estimates);
+          if (e.type === 'estimates') {
+            panel.estimates(e.estimates);
+            onEvent?.({ type: 'estimates', area: e.estimates.area.value, perimeter: e.estimates.perimeter.value });
+          }
           else if (e.type === 'search-start') {
             if (e.index === 0) panel.section('Searches');
             panel.searchStart(`S${e.index + 1}`, e.start, SEARCH_STYLES[e.index].swatch);
@@ -168,8 +220,14 @@ export function createHearMode(ctx: Ctx): Mode {
             const tr = (trails[e.index] ??= []);
             if (morphs[e.index] && (!tr.length || now - tr[tr.length - 1].at > 120)) tr.push({ pts: morphs[e.index]!, at: now });
             morphs[e.index] = e.progress.outline;
+            // Keep every search in view: widen the frame when an outline reaches past it.
+            let reach = 0;
+            for (let i = 0; i < e.progress.outline.length; i += 2) reach = Math.max(reach, Math.hypot(e.progress.outline[i], e.progress.outline[i + 1]));
+            if (reach > frameR) frameFor(1.15 * reach);
             lambdas[e.index] = e.progress.lambdas;
             rms[e.index] = e.progress.rms;
+            onEvent?.({ type: 'progress' });
+            ctx.explain('meter', 'Each bar shows how close a search’s sound is to the mystery drum. Closer is further right.');
           } else if (e.type === 'search-done') {
             panel.searchDone(e.run);
             if (e.run.fits) pulses.push({ i: e.index, at: performance.now() });
@@ -182,10 +240,13 @@ export function createHearMode(ctx: Ctx): Mode {
       const best = report.runs.find((r) => r.fits) ?? [...report.runs].sort((a, b) => a.residual20 - b.residual20)[0];
       const r = results.get(best.outline);
       morphs = [];
-      answer = { drum: r ? ctx.drums.install('hear-answer', r, best.outline) : null, outline: best.outline, label: `${best.id.replace('S', 'Search ')}${best.fits ? '' : ' (closest; no match)'} · tap to hear` };
+      answer = { drum: r ? ctx.drums.install('hear-answer', r, best.outline) : null, outline: best.outline, label: best.fits ? 'The search’s drum · tap to hear' : 'The closest search · tap to hear' };
       if (answer.drum) cam = fitView({ ...hero, h: hero.h - LABEL_BAND }, best.outline, 0.85, 20, 0.22 * answer.drum.renderer.radius);
       Object.assign(st.investigation, { done: true, verdict: report.verdict as Verdict, ms: performance.now() - t0 });
+      outcome = { verdict: report.verdict, bestFits: best.fits, shapeError: null };
+      panel.title('What the searches found');
       setStep(3);
+      onEvent?.({ type: 'done' });
       ctx.sheet(`${VERDICT_TEXT[report.verdict]} · Step 3: Reveal`);
       ctx.status(`${VERDICT_TEXT[report.verdict]} · ${(st.investigation.ms / 1000).toFixed(1)} s`);
     } catch (e) {
@@ -201,15 +262,34 @@ export function createHearMode(ctx: Ctx): Mode {
     panel.truth(Math.abs(signedArea(hidden.outline)), perimeter(hidden.outline));
     const a = shapeError(answer.outline, hidden.outline);
     revealed = a.aligned;
+    if (outcome) outcome.shapeError = a.error;
+    // Frame both outlines: the true one may reach past the search's drum.
+    cam = fitView({ ...hero, h: hero.h - LABEL_BAND }, [...answer.outline, ...revealed], 0.85, 20, answer.drum ? 0.22 * answer.drum.renderer.radius : 0);
     revealedAt = performance.now();
     setStep(4);
     ctx.status(`true outline (dashed), best aligned over rotation, translation and reflection: area mismatch ${(100 * a.error).toFixed(2)}%`);
   };
 
+  const api: HearApi = {
+    hide(spec) {
+      started = true;
+      void loadHidden(spec);
+    },
+    hidden: () => hidden?.spec ?? null,
+    listens: () => listens,
+    listen: () => void listen(),
+    investigate: () => void investigate(),
+    reveal,
+    onEvent(cb) {
+      onEvent = cb;
+    },
+    outcome: () => outcome,
+  };
+
   btn.listen.onclick = () => void listen();
   btn.investigate.onclick = () => void investigate();
   btn.reveal.onclick = reveal;
-  btn.next.onclick = () => void loadHidden(seed++);
+  btn.next.onclick = () => void loadHidden({ kind: 'game', game: seed++ });
 
   // The tile: a point of the tile, mapped to the unit disk at (rho, theta), is struck at rho r(theta) from the centre.
   tile.addEventListener('pointerdown', (ev) => {
@@ -221,7 +301,8 @@ export function createHearMode(ctx: Ctx): Mode {
     const rho = Math.min(0.95, Math.hypot(dx, dy));
     const th = Math.atan2(dy, dx);
     const rr = rho * hidden.radiusAt(th);
-    ctx.drums.strikeWorld(hidden.drum, rr * Math.cos(th), rr * Math.sin(th), velocityOf(ev), ev.timeStamp);
+    ctx.drums.strikeWorld(hidden.drum, hidden.center[0] + rr * Math.cos(th), hidden.center[1] + rr * Math.sin(th), velocityOf(ev), ev.timeStamp);
+    listens++;
     if (step === 1) setStep(2);
   });
 
@@ -244,11 +325,12 @@ export function createHearMode(ctx: Ctx): Mode {
       box.hidden = false;
       tile.hidden = false;
       ctx.hint(null);
-      ctx.strip.setMirror(true, ['hidden drum', 'search']);
+      ctx.strip.setMirror(true, ['mystery drum', 'search']);
+      ctx.explain('tile', 'The mystery drum: you can hear it, but its shape is hidden.');
       this.layout();
       if (!started) {
         started = true;
-        void loadHidden(seed++);
+        void loadHidden({ kind: 'game', game: seed++ });
       }
     },
     exit() {
@@ -259,11 +341,12 @@ export function createHearMode(ctx: Ctx): Mode {
     },
     layout() {
       const s = ctx.stageRect();
+      tile.style.top = `${s.y + 12}px`;
       const tr = { x: tile.offsetLeft, y: tile.offsetTop, w: tile.offsetWidth, h: tile.offsetHeight };
       // The hero takes the stage beside the tile (wide screens) or under it (narrow ones).
-      hero = s.w >= 640 ? { x: tr.x + tr.w + 8, y: 0, w: s.w - tr.x - tr.w - 8, h: s.h } : { x: 0, y: tr.y + tr.h + 4, w: s.w, h: s.h - tr.y - tr.h - 4 };
-      if (answer?.drum) cam = fitView({ ...hero, h: hero.h - LABEL_BAND }, answer.outline, 0.85, 20, 0.22 * answer.drum.renderer.radius);
-      else if (hidden?.t) frameFor(0.8 * answerViewRadius(hidden.t));
+      hero = s.w >= 640 ? { x: tr.x + tr.w + 8, y: s.y, w: s.w - tr.x - tr.w - 8, h: s.h } : { x: 0, y: tr.y + tr.h + 4, w: s.w, h: s.y + s.h - tr.y - tr.h - 4 };
+      if (answer?.drum) cam = fitView({ ...hero, h: hero.h - LABEL_BAND }, revealed ? [...answer.outline, ...revealed] : answer.outline, 0.85, 20, 0.22 * answer.drum.renderer.radius);
+      else if (hidden?.t) frameFor(Math.max(frameR, answerViewRadius(hidden.t)));
     },
     frame(now) {
       const { h: cssH, dpr } = ctx.size();
@@ -325,10 +408,10 @@ export function createHearMode(ctx: Ctx): Mode {
       }
       // The label lives in the band reserved under the hero.
       const lx = hero.x + hero.w / 2, ly = hero.y + hero.h - LABEL_BAND + 8;
-      if (!hidden?.drum) ctx.labels.set('hero', 'Tuning a hidden drum…', lx, ly);
-      else if (answer) ctx.labels.set('hero', revealed ? `${answer.label} · dashed: the true outline` : answer.label, lx, ly, revealed ? '' : 'good');
+      if (!hidden?.drum) ctx.labels.set('hero', 'Tuning the mystery drum…', lx, ly);
+      else if (answer) ctx.labels.set('hero', revealed ? 'Dashed: the true outline · tap to hear' : answer.label, lx, ly, revealed ? '' : 'good');
       else if (morphs.length) ctx.labels.set('hero', 'Three searches reshaping a drum', lx, ly);
-      else ctx.labels.set('hero', step === 1 ? 'Listen first: tap the hidden drum' : 'Ready to investigate', lx, ly);
+      else ctx.labels.set('hero', step === 1 ? 'Listen first: tap the mystery drum' : 'Ready to investigate', lx, ly);
       // Combs: the tile's own, and the mirror strip (the hidden drum above, the best search below).
       if (hidden?.drum) {
         ctx.sound.envelopes('hear-hidden', t, levels.hidden);
@@ -350,6 +433,7 @@ export function createHearMode(ctx: Ctx): Mode {
     },
     move() {},
     up() {},
+    api,
     shapes() {
       const out = morphs.filter((o): o is Float64Array => !!o).map((o) => projectAll(vp, hero, o));
       if (answer) out.push(projectAll(vp, hero, answer.outline));

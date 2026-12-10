@@ -20,17 +20,21 @@
       <header class="top">
         <a class="brand" href="./"><span class="mark">KAC</span><span class="tag">Can you hear the shape of a drum?</span></a>
         <nav class="modes" role="tablist" aria-label="Mode">
-          <button role="tab" data-mode="draw" aria-selected="true">Draw</button>
-          <button role="tab" data-mode="hear" aria-selected="false">Hear the shape</button>
-          <button role="tab" data-mode="iso" aria-selected="false">The isospectral drums</button>
+          <button role="tab" data-mode="draw" aria-selected="true">Play a drum</button>
+          <button role="tab" data-mode="hear" aria-selected="false">Hear it back</button>
+          <button role="tab" data-mode="iso" aria-selected="false">Two drums, one sound</button>
         </nav>
-        <label class="toggle"><input type="checkbox" id="math-toggle" /><span class="track" aria-hidden="true"></span><span>Show the math</span></label>
+        <div class="top-end">
+          <label class="toggle"><input type="checkbox" id="math-toggle" /><span class="track" aria-hidden="true"></span><span>Show the math</span></label>
+          <button class="btn quiet" id="about-open">About</button>
+        </div>
       </header>
       <div id="body">
         <main id="stage">
           <canvas id="gl"></canvas>
           <canvas id="ink"></canvas>
           <div id="labels"></div>
+          <div id="band" class="band"><div id="band-main" aria-live="polite"></div><div id="cue" class="cue" role="status" aria-live="polite"></div></div>
           <div id="hint" class="hint">Tap the drum.<small>Or draw your own.</small></div>
           <div id="toast" class="toast" role="status" hidden></div>
           <div id="strip" class="strip" aria-hidden="true"><div class="strip-plot"></div><div class="strip-axis"></div></div>
@@ -44,6 +48,7 @@
           <button class="btn quiet" data-preset="square">Square</button>
           <button class="btn quiet" data-preset="guitar">Guitar</button>
           <button class="btn quiet" data-preset="star">Star</button>
+          <button class="btn" id="share" hidden>Share this drum</button>
           <button class="btn icon" id="clear" aria-label="Clear the drum" title="Clear"><svg viewBox="0 0 16 16" width="16" height="16" aria-hidden="true"><path d="M4 4l8 8M12 4l-8 8" stroke="currentColor" stroke-width="1.6" stroke-linecap="round" /></svg></button>
         </div>
         <div class="act" id="ctl-hear" hidden>
@@ -63,10 +68,27 @@
           <button class="btn primary" id="iso-reveal" hidden>Reveal</button>
           <button class="btn m" id="replay">Replay the search</button>
         </div>
+        <div class="act" id="ctl-story" hidden>
+          <ol class="dots" id="story-dots" aria-label="Story progress"></ol>
+          <button class="btn" id="story-back">Back</button>
+          <button class="btn primary" id="story-action" hidden></button>
+          <button class="btn" id="story-next">Next</button>
+          <button class="btn quiet" id="story-skip">Skip the story</button>
+        </div>
         <div class="status m" id="status"></div>
         <a href="https://github.com/" id="source" class="quiet">How it was built</a>
       </footer>
     </div>
+    <dialog id="about" aria-labelledby="about-title">
+      <h2 id="about-title">About KAC</h2>
+      <p>Draw any closed shape and KAC turns it into a drum: the notes and the motion come from the physics of a skin stretched over exactly that shape, computed in your browser.</p>
+      <p>Its real subject is the reverse question. From the sound alone, can a computer work out the shape? Usually it can. Sometimes no one can, because two different drums can play exactly the same notes.</p>
+      <h3>Who and how</h3>
+      <p>Built by Akshay with Claude Code. The app itself uses no AI and makes no network calls. <span id="about-links">How it was built: the README and docs/BUILT_WITH_CLAUDE.md in the source.</span></p>
+      <h3>Related work</h3>
+      <p>Eigendrum (Basel Ashraf, 2026) is a draw-and-hear tool for the forward direction: from a shape to its sound. KAC's focus is the inverse problem: hearing the shape back.</p>
+      <div class="about-actions"><button class="btn primary" id="about-story">Replay the story</button><button class="btn" id="about-close">Close</button></div>
+    </dialog>
     <div id="fallback" hidden>
       <div>
         <h1>This drum needs a newer browser</h1>

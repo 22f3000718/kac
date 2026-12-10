@@ -145,3 +145,54 @@ for (const v of VIEWS) {
     await page.close();
   }
 }
+
+// The story, step by step, at both sizes; the Chapter 2 fallback; the About panel; a shared link's prompt.
+{
+  const { openApp, playStory, SIZES } = await import('./story-driver.mjs');
+  for (const size of ['desktop', 'phone']) {
+    if (only && !SIZES[size].tag.startsWith(only === 'phone' ? '390' : only === 'desktop' ? '1440' : only)) continue;
+    const tag = size === 'desktop' ? 'desktop-1440x900' : 'phone-390x844';
+    const snap = async (h, name) => writeFileSync(join(OUT, `${name}--${tag}.png`), Buffer.from((await h.page.call('Page.captureScreenshot', { format: 'png' })).data, 'base64'));
+    let n = 0;
+    const h = await openApp(SIZES[size]);
+    try {
+      await playStory(h, { onStep: (id) => snap(h, `story-${String(n++).padStart(2, '0')}-${id}`) });
+      await h.page.evaluate("document.getElementById('about-open').click()");
+      await sleep(300);
+      await snap(h, 'about');
+    } finally {
+      await h.close();
+    }
+    const f = await openApp(SIZES[size]);
+    try {
+      await playStory(f, { kind: 'c', until: 'listen' });
+      await snap(f, 'story-fallback-not-star-shaped');
+    } finally {
+      await f.close();
+    }
+    // A real link: draw a drum, share it (into the address bar), open it fresh.
+    const d = await openApp(SIZES[size]);
+    let link = '';
+    try {
+      await d.page.waitFor('window.__app.hero', 10_000);
+      await d.click('#hero-play');
+      const st = await d.stage();
+      const { shapePoints } = await import('./story-driver.mjs');
+      await d.stroke(shapePoints('blob', st.x, st.y, Math.min(0.3 * st.w, 0.36 * st.h, 170)));
+      await d.page.waitFor('window.__app.draw.level === "fine"', 30_000);
+      await d.page.evaluate("navigator.clipboard.writeText = () => Promise.reject(new Error('no clipboard'))");
+      await d.click('#share');
+      await sleep(300);
+      link = await d.page.evaluate('location.hash');
+    } finally {
+      await d.close();
+    }
+    const s = await openApp(SIZES[size], { path: `index.html${link}` });
+    try {
+      await sleep(800);
+      await snap(s, 'shared-link');
+    } finally {
+      await s.close();
+    }
+  }
+}

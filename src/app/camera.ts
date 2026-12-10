@@ -134,8 +134,10 @@ export class CameraRig {
 // A tilted camera that fits the given world points (x, y pairs at z = 0, and again lifted by zHead for the moving
 // membrane) inside rect inset by pad px: the eye distance is found by bisection on the projected bounds, then the
 // look-at point is shifted so the projection is centred.
-// With dist given, only the centring is done (several drums at one scale).
-export function fitView(r: Rect, pts: ArrayLike<number>, tilt = TILT, pad = 16, zHead = 0, dist?: number): Cam {
+// With dist given, only the centring is done (several drums at one scale). wobble: the fit holds for every tilt and
+// yaw within +-wobble radians (pointer parallax, slow drifts), so the outline never leaves the rect while they move.
+export const PARALLAX_MAX = (3 * Math.PI) / 180;
+export function fitView(r: Rect, pts: ArrayLike<number>, tilt = TILT, pad = 16, zHead = 0, dist?: number, wobble = PARALLAX_MAX): Cam {
   let x0 = Infinity, x1 = -Infinity, y0 = Infinity, y1 = -Infinity;
   for (let i = 0; i < pts.length; i += 2) {
     x0 = Math.min(x0, pts[i]);
@@ -146,17 +148,21 @@ export function fitView(r: Rect, pts: ArrayLike<number>, tilt = TILT, pad = 16, 
   const R = Math.max(1e-6, 0.5 * Math.hypot(x1 - x0, y1 - y0));
   const inner = { x: r.x + pad, y: r.y + pad, w: Math.max(1, r.w - 2 * pad), h: Math.max(1, r.h - 2 * pad) };
   let cam: Cam = { tx: (x0 + x1) / 2, ty: (y0 + y1) / 2, dist: R, tilt };
-  const bounds = (c: Cam) => {
-    const vp = viewProj(c, r);
+  const bounds = (c0: Cam) => {
     let a = Infinity, b = -Infinity, cMin = Infinity, d = -Infinity;
     const step = Math.max(2, 2 * Math.floor(pts.length / 2 / 256));
-    for (let i = 0; i < pts.length; i += step)
-      for (const z of zHead ? [0, zHead] : [0]) {
-        const [px, py] = project(vp, r, pts[i], pts[i + 1], z);
-        a = Math.min(a, px);
-        b = Math.max(b, px);
-        cMin = Math.min(cMin, py);
-        d = Math.max(d, py);
+    const ws = wobble > 0 ? [-wobble, 0, wobble] : [0];
+    for (const dt of ws)
+      for (const dy of ws) {
+        const vp = viewProj({ ...c0, tilt: c0.tilt + dt, yaw: (c0.yaw ?? 0) + dy }, r);
+        for (let i = 0; i < pts.length; i += step)
+          for (const z of zHead ? [0, zHead] : [0]) {
+            const [px, py] = project(vp, r, pts[i], pts[i + 1], z);
+            a = Math.min(a, px);
+            b = Math.max(b, px);
+            cMin = Math.min(cMin, py);
+            d = Math.max(d, py);
+          }
       }
     return { a, b, c: cMin, d };
   };

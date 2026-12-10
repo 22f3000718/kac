@@ -34,6 +34,10 @@ export class InvestigatorPanel {
     root.append(this.head, this.body);
   }
 
+  title(text: string): void {
+    this.head.textContent = text;
+  }
+
   reset(title: string, intro: string, plain?: string): void {
     this.head.textContent = title;
     this.body.replaceChildren(...(plain ? [el('p', 'lead', plain)] : []), el('p', plain ? 'dim m' : 'dim', intro));
@@ -87,11 +91,12 @@ export class InvestigatorPanel {
     }
     title.append(plainName(id));
     row.append(title, el('div', 'inv-state', 'searching…'));
+    const caption = el('div', 'meter-caption', 'how close the sound is');
     const meter = el('div', 'meter');
     const tick = el('div', 'tick');
     tick.style.left = `${100 * meterPos(FIT_RESIDUAL)}%`;
     meter.append(el('div', 'fill'), tick);
-    card.append(row, meter, el('div', 'inv-status m'));
+    card.append(row, meter, caption, el('div', 'inv-status m'));
     this.rows.set(id, card);
     this.body.append(card);
     return card;
@@ -122,7 +127,7 @@ export class InvestigatorPanel {
   searchDone(run: SearchRun): void {
     const card = this.rows.get(run.id);
     if (!card) return;
-    this.setMeter(card, run.residual20, run.fits ? 'match' : 'no match', run.fits);
+    this.setMeter(card, run.residual20, run.fits ? 'close match' : 'not close enough', run.fits);
     card.querySelector('.inv-status')!.textContent = `${fitText(run)}; ${run.iterations} iterations, ${(run.ms / 1000).toFixed(1)} s; start: ${run.start}`;
   }
 

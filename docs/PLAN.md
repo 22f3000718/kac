@@ -241,6 +241,38 @@ Decisions:
   nothing clipped, WCAG AA contrast; 33 states at 1440x900 and 390x844, with negative controls); LDR and
   reduced-motion pixel checks in smoke:app; npm run size; npm run clips.
 
+### M7 Beginner-friendliness pass
+Problem: the site only made sense to people who already knew Kac's question. Goal: someone with no background
+understands it in about a minute. KAC's own contribution is the inverse problem, so the story leads to it.
+
+Decisions:
+- **Hero** on a first visit (localStorage, in try/catch): "Every shape makes its own sound.", "Start the story (1 min)"
+  and "Just play". Tapping or drawing on the drum counts as "Just play". Returning visitors land in free play; the
+  About panel has "Replay the story". A shared link skips the hero.
+- **Story** (src/app/story.ts): three chapters and an end card, nine steps, each one something the visitor does.
+  It drives the real modes through small APIs (DrawApi, HearApi, IsoApi in context.ts); nothing is scripted or faked.
+  Skip, Back, Next, progress dots, arrow keys and Escape. Reduced motion makes it static but complete.
+  - Chapter 2 hides the visitor's own drawing when it is star-shaped (src/geom/kernel.ts: the kernel, the intersection
+    of the edges' inner half-planes, is not empty), since the smooth radial search r(θ) can only describe
+    star-shaped outlines. Otherwise it says so in one sentence and hides a ready-made drum.
+  - The reveal's words follow the actual outcome: "Usually, yes." (a fit within 5% of the shape), "Same sound,
+    different shape." (a fit, shaped differently), "Close." (no fit, but within 5%), "Not this time.". "Usually" is
+    backed by a measurement on drawn-like blobs (tests/slow/drawn.test.ts, RESULTS.md).
+- **Names.** Modes "Play a drum", "Hear it back", "Two drums, one sound", in the story's order. Plain words in the
+  default layer: notes, still lines, same sound, mystery drum, how close the sound is.
+- **The band** (top of the stage) holds the hero, the story card and a one-line cue; ctx.stageRect starts below it, so
+  shapes never sit under text. First-time captions (ctx.explain) appear once ever, one at a time, never in the story.
+- **Sound.** "Sound on?" on the first gesture; a visible hint, mentioning the iPhone silent switch, when the
+  AudioContext is not running after it.
+- **Share links.** The outline in the URL fragment (src/app/share.ts: centred, quantized to 1/512 world unit, zigzag
+  varint deltas, base64url, version 1). A received outline goes through finishOutline, the same limits and mesh-scale
+  treatment as a stroke (split out of strokeToShape). Opening a link offers "Hear it back" (a guess-my-drum challenge)
+  or "Show me the drum". No network: CSP unchanged.
+- **Framing.** fitView now holds for every tilt and yaw within the pointer parallax (and the pair's slow drift), so a
+  resting pointer near the bottom can no longer push a drum into the label band.
+- **Fixes.** The specular highlight is broader and rolled off (x / (1 + x)) below the bloom range, so steep crests no
+  longer show white blobs. The Hear panel reads "What the searches found" once the verdict is in.
+
 ## Cut order if time runs short
 Mic input, then extra presets. Never cut the isospectral demo.
 

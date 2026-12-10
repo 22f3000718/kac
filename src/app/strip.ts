@@ -48,6 +48,11 @@ export class Strip {
     return { x: r.left - c.left, y: r.top - c.top, w: r.width, h: r.height };
   }
 
+  // Hidden but still laid out (the stage is measured from it).
+  setVisible(on: boolean): void {
+    this.el.classList.toggle('off', !on);
+  }
+
   // Mirror: two combs (sides labels the upper and lower one).
   setMirror(on: boolean, sides: [string, string] | null = null): void {
     this.mirror = on;
@@ -66,7 +71,7 @@ export class Strip {
 
   // One comb, or two (mirror: the first above the centre line, the second below).
   draw(canvas: HTMLCanvasElement, cssH: number, dpr: number, hdr: boolean, combs: Comb[]): void {
-    if (this.el.hidden || !combs.length) return;
+    if (this.el.hidden || this.el.classList.contains('off') || !combs.length) return;
     const gl = this.gl;
     const r = this.rect(canvas);
     const w = Math.round(r.w * dpr), h = Math.round(r.h * dpr);
