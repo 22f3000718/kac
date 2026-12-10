@@ -157,7 +157,7 @@ perimeter, and all 51 estimates lie within their stated uncertainties (RESULTS.m
 
 ## How it was built
 
-KAC was built with Claude, not powered by it. Akshay decided; a Claude chat planned and reviewed each milestone; Claude
+KAC was built with Claude, not powered by it. Decided by Akshay; a Claude chat planned and reviewed each milestone; Claude
 Code wrote the code, the tests and the documents. The app itself uses no AI. The workflow, and an honest list of what
 went wrong and how it was caught, is in [docs/BUILT_WITH_CLAUDE.md](docs/BUILT_WITH_CLAUDE.md).
 
