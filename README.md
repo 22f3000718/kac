@@ -3,7 +3,7 @@
 <!-- Hero GIF slot: replace with a recording of a shape being drawn, tapped, ringing and tilting (docs/hero.gif). -->
 ![Drums A and B of Gordon, Webb and Wolpert at the same eigenvalue, rendered from KAC's finite-element solution](public/og.png)
 
-**Live:** _link to be added after the first deployment_
+**Live:** https://kac-three.vercel.app/
 
 Every shape makes its own sound. KAC lets you hear that, and then asks the reverse question, the one it is about: from
 the sound alone, can a computer work out the shape? Usually it can. Sometimes no one can, because two different drums
