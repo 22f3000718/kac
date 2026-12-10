@@ -55,7 +55,11 @@ export async function openPage(path, chromeFlags = [], { preview: usePreview = !
     for (let i = 0; i < 100 && !port; i++) {
       await sleep(100);
       const f = join(profile, 'DevToolsActivePort');
-      if (existsSync(f)) port = readFileSync(f, 'utf8').split('\n')[0].trim();
+      try {
+        if (existsSync(f)) port = readFileSync(f, 'utf8').split('\n')[0].trim();
+      } catch {
+        // Chrome is still writing it (EBUSY on a loaded Windows machine): try again on the next poll
+      }
     }
     if (!port) throw new Error('Chrome did not open a debugging port');
     let target;
